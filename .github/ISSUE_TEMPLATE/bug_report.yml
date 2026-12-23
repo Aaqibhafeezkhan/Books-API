@@ -1,0 +1,47 @@
+name: Bug report
+description: Report a reproducible defect in the Books-API service or developer playground.
+title: "bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "Search existing issues first. Do not include API keys, credentials, tokens, private URLs, or production data."
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the problem and the affected endpoint or playground flow.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Include the HTTP method, endpoint, and relevant query parameters. Remove sensitive values.
+      placeholder: |
+        1. Send GET /api/books/search?query=...
+        2. Observe the response ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected response or behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual response or behavior
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Java version, deployment/local environment, and relevant client details.
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Sanitized diagnostics
+      description: Add relevant status codes or logs. Remove credentials, tokens, private URLs, and personal or production data.
