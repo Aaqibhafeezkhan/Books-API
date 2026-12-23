@@ -1,90 +1,187 @@
-# / BooksAPI
+# Books-API
 
-> A high-performance Spring Boot 3 microservice for book discovery. Features a minimalistic developer playground with live `curl` execution, syntax-highlighted JSON responses, and production-ready Docker deployment.
+A Java 17 and Spring Boot REST API for searching and discovering books through the [Open Library Search API](https://openlibrary.org/developers/api). It includes title and field-based search, pagination, in-process caching, OpenAPI documentation, and a small browser-based API playground.
 
----
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-### Core Features
+## What it provides
 
-- **Minimalist API Showcase**: Integrated live-demo UI designed for developers.
-- **Real-time Discovery**: High-speed wrapper for the Open Library API.
-- **Deep Filtering**: Search by Title, Author, Subject, or ISBN.
-- **Zero-Config**: Completely public endpoints with no API key required.
-- **Production Ready**: Optimized multi-stage Docker builds and Render/Koyeb blueprints.
+- Search Open Library by query, author, subject, or ISBN.
+- Paginated results with a consistent response model.
+- In-process response caching with configurable expiry and capacity.
+- Upstream timeout configuration and standardized upstream error responses.
+- Swagger UI and an OpenAPI JSON document through Springdoc.
+- A browser playground served by the Spring Boot application.
 
----
+## Architecture
 
-### Tech Stack
+A search request follows this path:
 
-- **Backend**: Java 17, Spring Boot 3.2.0
-- **Documentation**: OpenAPI 3 / Swagger UI
-- **DevOps**: Docker (Alpine JRE), GitHub Actions, Render
-- **Frontend**: Vanilla JS (ES6+), CSS Mesh Gradients, JetBrains Mono Typography
+1. `BookController` exposes `GET /api/books/search` and validates the request.
+2. `OpenLibraryService` builds the upstream Open Library query and maps returned documents into the API's `BookResponse` model.
+3. The Spring Cache abstraction and Caffeine cache reuse identical searches within the configured TTL.
+4. `WebConfig` configures the Open Library HTTP client's connect and read timeouts.
+5. `GlobalExceptionHandler` translates upstream connectivity and HTTP failures into API error responses.
 
----
+The browser playground is served from `src/main/resources/static/`. Configuration is in `src/main/resources/application.properties`; tests live under `src/test/java/`.
 
-### API Usage
+### Project layout
 
-The service exposes a primary search endpoint with pagination support.
+- `controller/`: REST request handling.
+- `model/`: search request and response types.
+- `service/`: Open Library requests and response mapping.
+- `config/`: HTTP client, cache, and exception configuration.
+- `src/main/resources/static/`: browser playground assets.
+- `src/test/java/`: automated tests.
 
-> **Note**: The URLs below are examples. Replace `localhost:8080` with your actual deployment URL.
+## Run locally
 
-#### Search Query Example
+### Requirements
+
+- Java 17
+- Maven
+- Docker (optional, for the container workflow)
+
+Start the application with Maven:
 
 ```bash
-curl -X GET "http://localhost:8080/api/books/search?query=dune"
+mvn spring-boot:run
 ```
 
-#### Filtered Search Example
+The API and browser playground are available at [http://localhost:8080](http://localhost:8080).
+
+Run the test suite:
 
 ```bash
-curl -X GET "http://localhost:8080/api/books/search?filterType=author&filterValue=Frank+Herbert"
+mvn test
 ```
 
-**Parameters:**
+Build the executable JAR:
 
-- `query`: General search string.
-- `filterType`: One of `author`, `subject`, `isbn`.
-- `filterValue`: Specific value for the filter.
-- `page` (default `0`): Page index.
-- `size` (default `10`): Page size.
-
----
-
-### Caching
-
-Book search responses are cached in-process using Caffeine. Identical searches reuse the cached response while entries remain within the configured TTL.
-
-Default configuration:
-
-- **TTL**: 300 seconds.
-- **Maximum entries**: 500.
-- **Cache key**: query, filter type, filter value, page, and size.
-
-Configuration can be overridden with environment variables:
-
-```text
-BOOKS_CACHE_TTL_SECONDS=300
-BOOKS_CACHE_MAX_SIZE=500
+```bash
+mvn clean package
 ```
 
-The cache is intentionally local to the application instance. A distributed cache such as Redis can be introduced later if multi-instance caching becomes necessary.
+## API
 
----
+### Search books
 
-### Deployment
+`GET /api/books/search`
 
-#### Local (Docker)
+General search:
+
+```bash
+curl "http://localhost:8080/api/books/search?query=dune"
+```
+
+Search by author:
+
+```bash
+curl "http://localhost:8080/api/books/search?filterType=author&filterValue=Frank+Herbert"
+```
+
+Search by subject or ISBN by setting `filterType` to `subject` or `isbn` and supplying the matching `filterValue`.
+
+| Parameter | Default | Description |
+| --- | --- | --- |
+| `query` | — | General search query. Maximum 200 characters. |
+| `filterType` | — | Optional field search: `author`, `subject`, or `isbn`. |
+| `filterValue` | — | Value for the selected field filter. Maximum 200 characters. |
+| `page` | `0` | Zero-based page index. Must be 0 or greater. |
+| `size` | `10` | Number of results per page. Valid range: 1–100. |
+
+Provide `filterType` and `filterValue` together. The API rejects unsupported filter types, incomplete filter pairs, and values outside the documented length and pagination bounds.
+
+A successful response contains pagination metadata and a `books` array. Each book can include `key`, `title`, `authors`, `publishYear`, `subjects`, `isbn`, `coverUrl`.
+
+Example response shape:
+
+```json
+{
+  "books": [
+    {
+      "key": "/works/OL…",
+      "title": "Dune",
+      "authors": ["Frank Herbert"],
+      "publishYear": "1965",
+      "subjects": ["Science fiction"],
+      "isbn": "9780441172719",
+      "coverUrl": "https://covers.openlibrary.org/b/id/…-L.jpg"
+    }
+  ],
+  "page": 0,
+  "size": 10,
+  "totalElements": 1,
+  "totalPages": 1
+}
+```
+
+The returned books and totals depend on the current upstream Open Library results.
+
+### API documentation
+
+When the application is running locally:
+
+- Swagger UI: [http://localhost:8080/swagger-ui/index.html](http://localhost:8080/swagger-ui/index.html)
+- OpenAPI JSON: [http://localhost:8080/v3/api-docs](http://localhost:8080/v3/api-docs)
+
+### Error handling
+
+Upstream connectivity failures return HTTP 503. Unexpected upstream HTTP responses return HTTP 502. Unhandled server errors return HTTP 500. These responses use the following shape:
+
+```json
+{
+  "timestamp": "2026-01-01T12:00:00",
+  "message": "The book service is temporarily unavailable",
+  "status": 503
+}
+```
+
+Invalid request parameters are rejected by Spring request validation with HTTP 400.
+
+## Configuration
+
+The following environment variables can be used to tune the application. Defaults are defined in `application.properties`.
+
+| Environment variable | Default | Purpose |
+| --- | ---: | --- |
+| `PORT` | `8080` | HTTP server port. |
+| `OPENLIBRARY_CONNECT_TIMEOUT_MS` | `3000` | Connect timeout for Open Library requests. |
+| `OPENLIBRARY_READ_TIMEOUT_MS` | `5000` | Read timeout for Open Library requests. |
+| `BOOKS_CACHE_TTL_SECONDS` | `300` | Cache entry lifetime in seconds. |
+| `BOOKS_CACHE_MAX_SIZE` | `500` | Maximum number of cached search entries. |
+
+The cache is local to each application instance. It is not a shared or distributed cache.
+
+## Caching
+
+Search responses are cached using Caffeine. The cache key includes the query, filter type, filter value, page, and page size. This keeps different searches and pages separate while allowing identical requests to reuse a cached result.
+
+## Deployment
+
+The repository includes deployment configuration for:
+
+- **Docker:** build and run the included container image.
+- **Render:** create a Web Service from the repository and apply the `render.yaml` blueprint. It configures the Docker runtime, port, and health-check path.
+- **Railway:** connect the repository and use the checked-in `railway.json` configuration. It defines the Maven build command and starts the packaged JAR on Railway's `PORT`.
+
+For a local Docker run:
 
 ```bash
 docker build -t books-api .
-docker run -p 8080:8080 books-api
+docker run --rm -p 8080:8080 books-api
 ```
 
-#### Render / Koyeb
+## Contributing
 
-Simply connect your GitHub repository to **Render** and apply the `render.yaml` blueprint. The service will automatically build via the `Dockerfile` and go live on your custom subdomain.
+Contributions are welcome. Start with the [contributor guide](CONTRIBUTING.md), then choose a task that is open and unassigned:
 
----
+- [Good first issues](https://github.com/Aaqibhafeezkhan/Books-API/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee+label%3A%22good+first+issue%22)
+- [Help wanted](https://github.com/Aaqibhafeezkhan/Books-API/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee+label%3A%22help+wanted%22)
+- [All open, unassigned issues](https://github.com/Aaqibhafeezkhan/Books-API/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee)
 
-Built for high-performance discovery.
+Please comment on an issue with your intended approach before starting work, and check that no active pull request already covers it. Keep one issue per pull request and include relevant tests.
+
+## License
+
+Books-API is released under the [MIT License](LICENSE).
