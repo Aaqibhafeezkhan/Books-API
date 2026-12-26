@@ -23,7 +23,7 @@ public class OpenLibraryService {
 
     @Cacheable(
             cacheNames = "bookSearches",
-            key = "new org.springframework.cache.interceptor.SimpleKey(#request.query, #request.filterType, #request.filterValue, #request.page, #request.size)")
+            key = "new org.springframework.cache.interceptor.SimpleKey(#request.query, #request.filterType, #request.filterValue, #request.page, #request.size, #request.sort)")
     public BookResponse searchBooks(BookSearchRequest request) {
         String url = buildSearchUrl(request);
         JsonNode response = restTemplate.getForObject(url, JsonNode.class);
@@ -52,6 +52,16 @@ public class OpenLibraryService {
             }
         } else if (request.getQuery() != null) {
             builder.queryParam("q", request.getQuery());
+        }
+
+        String upstreamSort = switch (request.getSort() == null ? "relevance" : request.getSort()) {
+            case "title" -> "title";
+            case "newest" -> "new";
+            case "oldest" -> "old";
+            default -> null; // Open Library's default ordering is relevance.
+        };
+        if (upstreamSort != null) {
+            builder.queryParam("sort", upstreamSort);
         }
 
         return builder.build().toUriString();
