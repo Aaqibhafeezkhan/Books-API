@@ -172,9 +172,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     ? rawYear.trim()
                     : '';
 
-            const cover = typeof book.coverUrl === 'string' && /^https?:\/\//i.test(book.coverUrl)
-                ? book.coverUrl
-                : 'https://via.placeholder.com/200x300?text=No+Cover';
+            const cover = safeHttpUrl(book.coverUrl) || 'https://via.placeholder.com/200x300?text=No+Cover';
 
             const thumb = document.createElement('div');
             thumb.className = 'mini-thumb';
