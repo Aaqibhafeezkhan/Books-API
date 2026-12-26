@@ -93,6 +93,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!response.ok) throw new Error('Search failed with status ' + response.status);
             const data = await response.json();
             if (requestId !== activeRequestId) return;
+            if (!data || !Array.isArray(data.books)) throw new Error('Malformed search response');
 
             jsonResponse.innerHTML = syntaxHighlight(data);
             updatePagination(data, requestedPage);
