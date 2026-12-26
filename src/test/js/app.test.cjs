@@ -209,6 +209,60 @@ async function testMetadataRendersAsInertText() {
     assert.ok(json.includes('&lt;svg'));
 }
 
+async function testSearchFailuresDoNotLookLikeEmptyResults() {
+    let call = 0;
+    const app = createApp(async () => {
+        call += 1;
+        if (call === 1) {
+            return response({
+                books: [{ title: 'Previous result', authors: [], publishYear: 2020 }],
+                page: 0, size: 10, totalElements: 1, totalPages: 1
+            });
+        }
+        return {
+            ok: false,
+            status: 503,
+            async json() {
+                return {
+                    errorCode: 'UPSTREAM_UNAVAILABLE',
+                    message: 'The book service is temporarily unavailable'
+                };
+            }
+        };
+    });
+    app.elements.searchInput.value = 'first';
+    await app.elements.searchBtn.fire('click');
+    assert.equal(app.elements.bookGrid.children.length, 1);
+    app.elements.searchInput.value = 'second';
+    await app.elements.searchBtn.fire('click');
+    assert.equal(app.elements.bookGrid.children.length, 0);
+    assert.match(app.elements.resultCount.textContent, /Search failed/);
+    assert.match(app.elements.resultCount.textContent, /temporarily unavailable/);
+    assert.match(app.elements.jsonResponse.innerHTML, /REQUEST_FAILED/);
+    assert.equal(app.elements.loader.classList.contains('hidden'), true);
+    assert.equal(app.elements.searchBtn.disabled, false);
+}
+
+async function testMalformedJsonAndSuccessfulEmptyResults() {
+    const malformed = createApp(async () => ({
+        ok: true, status: 200,
+        async json() { throw new SyntaxError('invalid'); }
+    }));
+    malformed.elements.searchInput.value = 'broken';
+    await malformed.elements.searchBtn.fire('click');
+    assert.match(malformed.elements.resultCount.textContent, /Search failed/);
+    assert.match(malformed.elements.resultCount.textContent, /invalid JSON/);
+    assert.equal(malformed.elements.loader.classList.contains('hidden'), true);
+
+    const empty = createApp(async () => response({
+        books: [], page: 0, size: 10, totalElements: 0, totalPages: 0
+    }));
+    empty.elements.searchInput.value = 'no matches';
+    await empty.elements.searchBtn.fire('click');
+    assert.match(empty.elements.resultCount.textContent, /No results found/);
+    assert.doesNotMatch(empty.elements.resultCount.textContent, /Search failed/);
+}
+
 async function testCoverUrlProtocolValidation() {
     const placeholder = 'https://via.placeholder.com/200x300?text=No+Cover';
     const dangerous = [
@@ -305,6 +359,8 @@ async function testMalformedSuccessBodyIsNotShownAsEmpty() {
     await testBookMetadata();
     await testMetadataRendersAsInertText();
     await testCoverUrlProtocolValidation();
+    await testSearchFailuresDoNotLookLikeEmptyResults();
+    await testMalformedJsonAndSuccessfulEmptyResults();
     await testPagingRetainsQueryAndSort();
     await testNewSearchIgnoresLateOlderResponse();
     await testEmptySuccessfulResultShowsEmptyState();

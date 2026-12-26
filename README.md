@@ -1,5 +1,7 @@
 # Books-API
 
+[![Build](https://github.com/Aaqibhafeezkhan/Books-API/actions/workflows/maven.yml/badge.svg)](https://github.com/Aaqibhafeezkhan/Books-API/actions/workflows/maven.yml)
+
 A Java 17 and Spring Boot REST API for searching and discovering books through the [Open Library Search API](https://openlibrary.org/developers/api). It includes title and field-based search, pagination, in-process caching, OpenAPI documentation, and a small browser-based API playground.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -144,7 +146,13 @@ Upstream connectivity failures return HTTP 503. Unexpected upstream HTTP respons
 }
 ```
 
-Invalid request parameters are rejected by Spring request validation with HTTP 400.
+Invalid request parameters return HTTP 400 with errorCode VALIDATION_ERROR and a fieldErrors object keyed by request field.
+
+The response also includes a stable errorCode, request path, and ISO-8601 timestamp. Internal exception messages and upstream response bodies are not exposed.
+
+### Health endpoints
+
+Actuator exposes only GET /actuator/health, GET /actuator/health/liveness, and GET /actuator/health/readiness. Health details and unrelated management endpoints are not publicly exposed.
 
 ## Configuration
 

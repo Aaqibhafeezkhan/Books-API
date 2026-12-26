@@ -68,6 +68,12 @@ document.addEventListener('DOMContentLoaded', () => {
         const requestId = ++activeRequestId;
 
         currentPage = requestedPage;
+        resultsSection.classList.remove('hidden');
+        bookGrid.replaceChildren();
+        resultCount.textContent = '// Searching...';
+        if (pageStatus) pageStatus.textContent = 'Loading...';
+        if (previousPageBtn) previousPageBtn.disabled = true;
+        if (nextPageBtn) nextPageBtn.disabled = true;
         loader.classList.remove('hidden');
         searchBtn.disabled = true;
         searchBtn.textContent = 'Executing...';
@@ -90,10 +96,18 @@ document.addEventListener('DOMContentLoaded', () => {
             const response = await fetch('/api/books/search?' + params.toString(), {
                 signal: controller.signal
             });
-            if (!response.ok) throw new Error('Search failed with status ' + response.status);
-            const data = await response.json();
+            let data;
+            try {
+                data = await response.json();
+            } catch {
+                throw new Error('The server returned an invalid JSON response.');
+            }
             if (requestId !== activeRequestId) return;
-            if (!data || !Array.isArray(data.books)) throw new Error('Malformed search response');
+            if (!response.ok) {
+                throw new Error(data && typeof data.message === 'string'
+                    ? data.message
+                    : 'Search failed with HTTP ' + response.status + '.');
+            }
 
             jsonResponse.innerHTML = syntaxHighlight(data);
             updatePagination(data, requestedPage);
@@ -101,8 +115,14 @@ document.addEventListener('DOMContentLoaded', () => {
             updateCurl();
         } catch (error) {
             if (requestId !== activeRequestId || error.name === 'AbortError') return;
-            jsonResponse.innerHTML = '<span class="c-keyword">Error:</span> <span class="c-string">Failed to fetch data</span>';
-            resultCount.textContent = '// Search failed. Please try again.';
+            const message = error && typeof error.message === 'string' && error.message
+                ? error.message
+                : 'Please try again.';
+            jsonResponse.innerHTML = syntaxHighlight({ error: 'REQUEST_FAILED', message });
+            resultsSection.classList.remove('hidden');
+            bookGrid.replaceChildren();
+            resultCount.textContent = '// Search failed. ' + message;
+            if (pageStatus && pageStatus.parentElement) pageStatus.parentElement.classList.add('hidden');
         } finally {
             if (requestId === activeRequestId) {
                 activeSearchController = null;
