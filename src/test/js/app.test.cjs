@@ -297,6 +297,64 @@ async function testCoverUrlProtocolValidation() {
     assert.ok(app.elements.jsonResponse.innerHTML.includes('Tom &amp; Jerry &lt;3'));
 }
 
+async function testEmptySuccessfulResultShowsEmptyState() {
+    const app = createApp(async () => response({
+        books: [], page: 0, size: 10, totalElements: 0, totalPages: 0
+    }));
+    app.elements.searchInput.value = 'nothing';
+    await app.elements.searchBtn.fire('click');
+    assert.equal(app.elements.resultCount.textContent, '// No results found in the database');
+    assert.equal(app.elements.loader.classList.contains('hidden'), true);
+    assert.equal(app.elements.searchBtn.disabled, false);
+}
+
+async function testNonSuccessStatusShowsError() {
+    for (const status of [404, 500]) {
+        const app = createApp(async () => ({
+            ok: false,
+            status,
+            async json() { return { error: 'failure' }; }
+        }));
+        app.elements.searchInput.value = 'broken';
+        await app.elements.searchBtn.fire('click');
+        assert.equal(app.elements.resultCount.textContent, '// Search failed. Please try again.', String(status));
+        assert.ok(app.elements.jsonResponse.innerHTML.includes('Failed to fetch data'), String(status));
+        assert.equal(app.elements.loader.classList.contains('hidden'), true, String(status));
+        assert.equal(app.elements.searchBtn.disabled, false, String(status));
+    }
+}
+
+async function testUnparseableJsonShowsError() {
+    const app = createApp(async () => ({
+        ok: true,
+        status: 200,
+        async json() { throw new SyntaxError('Unexpected token < in JSON'); }
+    }));
+    app.elements.searchInput.value = 'html';
+    await app.elements.searchBtn.fire('click');
+    assert.equal(app.elements.resultCount.textContent, '// Search failed. Please try again.');
+    assert.ok(app.elements.jsonResponse.innerHTML.includes('Failed to fetch data'));
+    assert.equal(app.elements.loader.classList.contains('hidden'), true);
+    assert.equal(app.elements.searchBtn.disabled, false);
+}
+
+async function testMalformedSuccessBodyIsNotShownAsEmpty() {
+    const app = createApp(async () => response({
+        page: 0, size: 10, totalElements: 0, totalPages: 0
+    }));
+    app.elements.searchInput.value = 'malformed';
+    await app.elements.searchBtn.fire('click');
+    assert.notEqual(
+        app.elements.resultCount.textContent,
+        '// No results found in the database',
+        'malformed success body (no books array) was shown as an empty result'
+    );
+    assert.equal(app.elements.resultCount.textContent, '// Search failed. Please try again.');
+    assert.ok(app.elements.jsonResponse.innerHTML.includes('Failed to fetch data'));
+    assert.equal(app.elements.loader.classList.contains('hidden'), true);
+    assert.equal(app.elements.searchBtn.disabled, false);
+}
+
 (async () => {
     await testBookMetadata();
     await testMetadataRendersAsInertText();
@@ -305,6 +363,10 @@ async function testCoverUrlProtocolValidation() {
     await testMalformedJsonAndSuccessfulEmptyResults();
     await testPagingRetainsQueryAndSort();
     await testNewSearchIgnoresLateOlderResponse();
+    await testEmptySuccessfulResultShowsEmptyState();
+    await testNonSuccessStatusShowsError();
+    await testUnparseableJsonShowsError();
+    await testMalformedSuccessBodyIsNotShownAsEmpty();
     console.log('Books API playground tests passed');
 })().catch(error => {
     console.error(error);
