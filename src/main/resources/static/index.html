@@ -42,6 +42,15 @@
                         <option value="isbn">ISBN</option>
                     </select>
                 </div>
+                <div class="param-group">
+                    <label for="sortType">Sort</label>
+                    <select id="sortType">
+                        <option value="relevance">Relevance</option>
+                        <option value="title">Title</option>
+                        <option value="newest">Newest publication</option>
+                        <option value="oldest">Oldest publication</option>
+                    </select>
+                </div>
                 <button id="searchBtn" class="btn-execute">Execute Request</button>
             </div>
 
@@ -70,6 +79,11 @@
                 <span id="resultCount"></span>
             </div>
             <div id="bookGrid" class="mini-grid"></div>
+            <nav id="paginationControls" class="pagination-controls hidden" aria-label="Book search result pages">
+                <button id="previousPage" type="button" class="btn-ghost" disabled>Previous</button>
+                <span id="pageStatus" role="status" aria-live="polite">No pages available</span>
+                <button id="nextPage" type="button" class="btn-ghost" disabled>Next</button>
+            </nav>
         </section>
     </main>
 

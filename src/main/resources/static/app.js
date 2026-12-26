@@ -8,47 +8,102 @@ document.addEventListener('DOMContentLoaded', () => {
     const bookGrid = document.getElementById('bookGrid');
     const resultCount = document.getElementById('resultCount');
     const loader = document.getElementById('loader');
+    const sortType = document.getElementById('sortType');
+    const previousPageBtn = document.getElementById('previousPage');
+    const nextPageBtn = document.getElementById('nextPage');
+    const pageStatus = document.getElementById('pageStatus');
+
+    let currentPage = 0;
+    let totalPages = 0;
+    let activeRequestId = 0;
+    let activeSearchController = null;
 
     const updateCurl = () => {
         const query = searchInput.value || '...';
         const type = filterType.value;
-        const baseUrl = window.location.origin;
-        let url = `${baseUrl}/api/books/search?`;
-        
+        const sort = sortType.value || 'relevance';
+        const params = new URLSearchParams();
         if (type === 'all') {
-            url += `query=${encodeURIComponent(query)}`;
+            params.set('query', query);
         } else {
-            url += `filterType=${type}&filterValue=${encodeURIComponent(query)}`;
+            params.set('filterType', type);
+            params.set('filterValue', query);
         }
+        params.set('page', String(currentPage));
+        params.set('size', '10');
+        params.set('sort', sort);
+        const url = window.location.origin + '/api/books/search?' + params.toString();
 
-        curlCommand.innerHTML = `<span class="c-keyword">curl</span> -X GET \\\n  <span class="c-string">"${url}"</span>`;
+        curlCommand.innerHTML = '<span class="c-keyword">curl</span> -X GET \\' +
+            '<span class="c-string">"' + url + '"</span>';
     };
 
-    const searchBooks = async () => {
+    const updatePagination = (data, requestedPage) => {
+        currentPage = Number.isInteger(data.page) && data.page >= 0 ? data.page : requestedPage;
+        totalPages = Number.isInteger(data.totalPages) && data.totalPages > 0 ? data.totalPages : 0;
+        if (pageStatus) {
+            pageStatus.textContent = totalPages > 0
+                ? 'Page ' + (currentPage + 1) + ' of ' + totalPages
+                : 'No pages available';
+        }
+        if (previousPageBtn) previousPageBtn.disabled = currentPage <= 0 || totalPages === 0;
+        if (nextPageBtn) nextPageBtn.disabled = totalPages === 0 || currentPage >= totalPages - 1;
+        if (pageStatus && pageStatus.parentElement) {
+            pageStatus.parentElement.classList.toggle('hidden', totalPages <= 1);
+        }
+    };
+
+    const searchBooks = async (requestedPage = 0) => {
         const query = searchInput.value.trim();
         if (!query) return;
 
+        if (activeSearchController) activeSearchController.abort();
+        const controller = new AbortController();
+        activeSearchController = controller;
+        const requestId = ++activeRequestId;
+
+        currentPage = requestedPage;
         loader.classList.remove('hidden');
         searchBtn.disabled = true;
         searchBtn.textContent = 'Executing...';
-        
+
         try {
             const type = filterType.value;
-            let url = `/api/books/search?`;
-            url += type === 'all' ? `query=${encodeURIComponent(query)}` : `filterType=${type}&filterValue=${encodeURIComponent(query)}`;
+            const sort = sortType.value || 'relevance';
+            const params = new URLSearchParams({
+                page: String(requestedPage),
+                size: '10',
+                sort
+            });
+            if (type === 'all') {
+                params.set('query', query);
+            } else {
+                params.set('filterType', type);
+                params.set('filterValue', query);
+            }
 
-            const response = await fetch(url);
+            const response = await fetch('/api/books/search?' + params.toString(), {
+                signal: controller.signal
+            });
+            if (!response.ok) throw new Error('Search failed with status ' + response.status);
             const data = await response.json();
-            
+            if (requestId !== activeRequestId) return;
+
             jsonResponse.innerHTML = syntaxHighlight(data);
-            
+            updatePagination(data, requestedPage);
             displayResults(data);
+            updateCurl();
         } catch (error) {
-            jsonResponse.innerHTML = `<span class="c-keyword">Error:</span> <span class="c-string">Failed to fetch data</span>`;
+            if (requestId !== activeRequestId || error.name === 'AbortError') return;
+            jsonResponse.innerHTML = '<span class="c-keyword">Error:</span> <span class="c-string">Failed to fetch data</span>';
+            resultCount.textContent = '// Search failed. Please try again.';
         } finally {
-            loader.classList.add('hidden');
-            searchBtn.disabled = false;
-            searchBtn.textContent = 'Execute Request';
+            if (requestId === activeRequestId) {
+                activeSearchController = null;
+                loader.classList.add('hidden');
+                searchBtn.disabled = false;
+                searchBtn.textContent = 'Execute Request';
+            }
         }
     };
 
@@ -76,38 +131,78 @@ document.addEventListener('DOMContentLoaded', () => {
     const displayResults = (data) => {
         bookGrid.innerHTML = '';
         resultsSection.classList.remove('hidden');
-        
+
         if (!data.books || data.books.length === 0) {
             resultCount.textContent = '// No results found in the database';
             return;
         }
 
-        resultCount.textContent = `// Found ${data.totalElements} records`;
+        resultCount.textContent = '// Found ' + data.totalElements + ' records';
 
         data.books.forEach(book => {
             const card = document.createElement('div');
             card.className = 'mini-card';
-            
-            const authors = book.authors && book.authors.length > 0 ? book.authors[0] : 'Unknown';
-            const cover = book.coverUrl || 'https://via.placeholder.com/200x300?text=No+Cover';
 
-            card.innerHTML = `
-                <div class="mini-thumb">
-                    <img src="${cover}" alt="${book.title}" onerror="this.src='https://via.placeholder.com/200x300?text=No+Cover'">
-                </div>
-                <div class="mini-content">
-                    <h4 title="${book.title}">${book.title}</h4>
-                    <p>${authors}</p>
-                </div>
-            `;
+            const authors = Array.isArray(book.authors)
+                ? book.authors.filter(author => typeof author === 'string' && author.trim()).join(', ')
+                : '';
+            const authorText = authors || 'Unknown';
+            const rawYear = book.publishYear;
+            const publishYear = typeof rawYear === 'number' && Number.isInteger(rawYear) && rawYear > 0 && rawYear <= 9999
+                ? String(rawYear)
+                : typeof rawYear === 'string' && /^\d{1,4}$/.test(rawYear.trim())
+                    ? rawYear.trim()
+                    : '';
+
+            const cover = typeof book.coverUrl === 'string' && /^https?:\/\//i.test(book.coverUrl)
+                ? book.coverUrl
+                : 'https://via.placeholder.com/200x300?text=No+Cover';
+
+            const thumb = document.createElement('div');
+            thumb.className = 'mini-thumb';
+            const image = document.createElement('img');
+            image.src = cover;
+            image.alt = typeof book.title === 'string' ? book.title : 'Book cover';
+            image.onerror = () => { image.src = 'https://via.placeholder.com/200x300?text=No+Cover'; };
+            thumb.appendChild(image);
+
+            const content = document.createElement('div');
+            content.className = 'mini-content';
+            const title = document.createElement('h4');
+            title.textContent = typeof book.title === 'string' && book.title.trim() ? book.title : 'Untitled';
+            title.title = title.textContent;
+
+            const author = document.createElement('p');
+            author.className = 'book-authors';
+            author.textContent = authorText;
+
+            const year = document.createElement('p');
+            year.className = 'book-year';
+            year.textContent = publishYear ? 'First published ' + publishYear : 'Publication year unavailable';
+
+            content.append(title, author, year);
+            card.append(thumb, content);
             bookGrid.appendChild(card);
         });
     };
 
     searchInput.addEventListener('input', updateCurl);
-    filterType.addEventListener('change', updateCurl);
-    searchBtn.addEventListener('click', searchBooks);
-    searchInput.addEventListener('keypress', (e) => e.key === 'Enter' && searchBooks());
-    
+    filterType.addEventListener('change', () => {
+        currentPage = 0;
+        updateCurl();
+    });
+    sortType.addEventListener('change', () => {
+        currentPage = 0;
+        updateCurl();
+    });
+    searchBtn.addEventListener('click', () => searchBooks(0));
+    searchInput.addEventListener('keypress', (e) => e.key === 'Enter' && searchBooks(0));
+    previousPageBtn.addEventListener('click', () => {
+        if (currentPage > 0) searchBooks(currentPage - 1);
+    });
+    nextPageBtn.addEventListener('click', () => {
+        if (currentPage < totalPages - 1) searchBooks(currentPage + 1);
+    });
+
     updateCurl();
 });

@@ -258,3 +258,43 @@ input:focus, select:focus { border-color: var(--accent); }
     .showcase-grid { grid-template-columns: 1fr; height: auto; }
     .panel:first-child { border-right: none; border-bottom: 1px solid var(--border); }
 }
+
+
+.pagination-controls {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 1rem;
+    margin-top: 1.5rem;
+    color: var(--text-dim);
+    font-size: 0.85rem;
+}
+
+.pagination-controls button:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+    transform: none;
+    box-shadow: none;
+}
+
+.mini-content .book-authors,
+.mini-content .book-year {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.4;
+}
+
+.mini-content .book-year {
+    margin-top: 0.35rem;
+    color: var(--accent);
+}
+
+@media (max-width: 850px) {
+    .input-strip {
+        grid-template-columns: 1fr;
+    }
+
+    .pagination-controls {
+        justify-content: space-between;
+    }
+}

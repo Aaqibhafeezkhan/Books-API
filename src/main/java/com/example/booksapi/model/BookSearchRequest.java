@@ -25,6 +25,9 @@ public class BookSearchRequest {
     @Max(value = 100, message = "size must not exceed 100")
     private int size = 10;
 
+    @Pattern(regexp = "relevance|title|newest|oldest", message = "sort must be one of: relevance, title, newest, oldest")
+    private String sort = "relevance";
+
     @AssertTrue(message = "filterType and filterValue must be provided together")
     public boolean isFilterComplete() {
         return (filterType == null) == (filterValue == null);

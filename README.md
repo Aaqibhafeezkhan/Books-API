@@ -56,6 +56,12 @@ Run the test suite:
 mvn test
 ```
 
+Run the browser playground regression harness with Node.js:
+
+```bash
+node src/test/js/app.test.cjs
+```
+
 Build the executable JAR:
 
 ```bash
@@ -89,6 +95,7 @@ Search by subject or ISBN by setting `filterType` to `subject` or `isbn` and sup
 | `filterValue` | — | Value for the selected field filter. Maximum 200 characters. |
 | `page` | `0` | Zero-based page index. Must be 0 or greater. |
 | `size` | `10` | Number of results per page. Valid range: 1–100. |
+| `sort` | `relevance` | Result order: `relevance`, `title`, `newest`, or `oldest`. |
 
 Provide `filterType` and `filterValue` together. The API rejects unsupported filter types, incomplete filter pairs, and values outside the documented length and pagination bounds.
 
@@ -151,11 +158,13 @@ The following environment variables can be used to tune the application. Default
 | `BOOKS_CACHE_TTL_SECONDS` | `300` | Cache entry lifetime in seconds. |
 | `BOOKS_CACHE_MAX_SIZE` | `500` | Maximum number of cached search entries. |
 
-The cache is local to each application instance. It is not a shared or distributed cache.
+The cache is local to each application instance. It is not a shared or distributed cache. Sort is part of the cache key, so differently ordered searches do not reuse one another's cached response.
+
+The API maps `title` to Open Library's title sort, `newest` to `new`, and `oldest` to `old`. `relevance` uses Open Library's default relevance order and does not send a sort parameter upstream.
 
 ## Caching
 
-Search responses are cached using Caffeine. The cache key includes the query, filter type, filter value, page, and page size. This keeps different searches and pages separate while allowing identical requests to reuse a cached result.
+Search responses are cached using Caffeine. The cache key includes the query, filter type, filter value, page, page size, and sort. This keeps differently ordered searches and pages separate while allowing identical requests to reuse a cached result.
 
 ## Deployment
 
