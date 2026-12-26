@@ -200,7 +200,7 @@ async function testMetadataRendersAsInertText() {
     const card = app.elements.bookGrid.children[0];
     assert.equal(card.children[1].children[0].textContent, title);
     assert.equal(card.children[1].children[1].textContent, author);
-    assert.equal(card.children[0].src, 'https://via.placeholder.com/200x300?text=No+Cover');
+    assert.equal(card.children[0].children[0].src, 'https://via.placeholder.com/200x300?text=No+Cover');
     const json = app.elements.jsonResponse.innerHTML;
     assert.ok(!json.includes('<script>'));
     assert.ok(!json.includes('<img'));
@@ -229,7 +229,7 @@ async function testCoverUrlProtocolValidation() {
         }));
         app.elements.searchInput.value = 'cover';
         await app.elements.searchBtn.fire('click');
-        assert.equal(app.elements.bookGrid.children[0].children[0].src, placeholder, String(coverUrl));
+        assert.equal(app.elements.bookGrid.children[0].children[0].children[0].src, placeholder, String(coverUrl));
     }
     const app = createApp(async () => response({
         books: [{ title: 'Tom & Jerry <3', authors: [], publishYear: 2024, coverUrl: 'https://covers.example/tom.jpg' }],
@@ -238,7 +238,7 @@ async function testCoverUrlProtocolValidation() {
     app.elements.searchInput.value = 'tom';
     await app.elements.searchBtn.fire('click');
     const card = app.elements.bookGrid.children[0];
-    assert.equal(card.children[0].src, 'https://covers.example/tom.jpg');
+    assert.equal(card.children[0].children[0].src, 'https://covers.example/tom.jpg');
     assert.equal(card.children[1].children[0].textContent, 'Tom & Jerry <3');
     assert.ok(app.elements.jsonResponse.innerHTML.includes('Tom &amp; Jerry &lt;3'));
 }
