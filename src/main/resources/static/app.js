@@ -108,6 +108,9 @@ document.addEventListener('DOMContentLoaded', () => {
                     ? data.message
                     : 'Search failed with HTTP ' + response.status + '.');
             }
+            if (!data || !Array.isArray(data.books)) {
+                throw new Error('Malformed search response');
+            }
 
             jsonResponse.innerHTML = syntaxHighlight(data);
             updatePagination(data, requestedPage);

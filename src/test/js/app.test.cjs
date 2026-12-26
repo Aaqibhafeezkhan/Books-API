@@ -317,8 +317,8 @@ async function testNonSuccessStatusShowsError() {
         }));
         app.elements.searchInput.value = 'broken';
         await app.elements.searchBtn.fire('click');
-        assert.equal(app.elements.resultCount.textContent, '// Search failed. Please try again.', String(status));
-        assert.ok(app.elements.jsonResponse.innerHTML.includes('Failed to fetch data'), String(status));
+        assert.equal(app.elements.resultCount.textContent, '// Search failed. Search failed with HTTP ' + status + '.', String(status));
+        assert.ok(app.elements.jsonResponse.innerHTML.includes('Search failed with HTTP ' + status + '.'), String(status));
         assert.equal(app.elements.loader.classList.contains('hidden'), true, String(status));
         assert.equal(app.elements.searchBtn.disabled, false, String(status));
     }
@@ -332,8 +332,8 @@ async function testUnparseableJsonShowsError() {
     }));
     app.elements.searchInput.value = 'html';
     await app.elements.searchBtn.fire('click');
-    assert.equal(app.elements.resultCount.textContent, '// Search failed. Please try again.');
-    assert.ok(app.elements.jsonResponse.innerHTML.includes('Failed to fetch data'));
+    assert.equal(app.elements.resultCount.textContent, '// Search failed. The server returned an invalid JSON response.');
+    assert.ok(app.elements.jsonResponse.innerHTML.includes('The server returned an invalid JSON response.'));
     assert.equal(app.elements.loader.classList.contains('hidden'), true);
     assert.equal(app.elements.searchBtn.disabled, false);
 }
@@ -349,8 +349,8 @@ async function testMalformedSuccessBodyIsNotShownAsEmpty() {
         '// No results found in the database',
         'malformed success body (no books array) was shown as an empty result'
     );
-    assert.equal(app.elements.resultCount.textContent, '// Search failed. Please try again.');
-    assert.ok(app.elements.jsonResponse.innerHTML.includes('Failed to fetch data'));
+    assert.equal(app.elements.resultCount.textContent, '// Search failed. Malformed search response');
+    assert.ok(app.elements.jsonResponse.innerHTML.includes('Malformed search response'));
     assert.equal(app.elements.loader.classList.contains('hidden'), true);
     assert.equal(app.elements.searchBtn.disabled, false);
 }
