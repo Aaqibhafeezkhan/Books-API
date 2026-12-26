@@ -1,0 +1,67 @@
+package com.example.booksapi.service;
+
+import com.example.booksapi.model.BookResponse;
+import com.example.booksapi.model.BookSearchRequest;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+import org.springframework.web.client.RestTemplate;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+class OpenLibraryServiceMappingTest {
+    private final RestTemplate restTemplate = mock(RestTemplate.class);
+    private final OpenLibraryService service = new OpenLibraryService(restTemplate);
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    @Test
+    void mapsCompleteBookMetadata() throws Exception {
+        JsonNode payload = objectMapper.readTree("""
+                {"numFound":1,"docs":[{"key":"/works/OL1W","title":"Dune","author_name":["Frank Herbert"],
+                "first_publish_year":1965,"subject":["Science fiction"],"isbn":["9780441172719"],"cover_i":123}]}
+                """);
+        when(restTemplate.getForObject(anyString(), eq(JsonNode.class))).thenReturn(payload);
+        BookSearchRequest request = new BookSearchRequest();
+        request.setQuery("dune");
+        BookResponse response = service.searchBooks(request);
+        assertEquals(1, response.getTotalElements());
+        assertEquals("Dune", response.getBooks().get(0).getTitle());
+        assertEquals("Frank Herbert", response.getBooks().get(0).getAuthors().get(0));
+        assertEquals("1965", response.getBooks().get(0).getPublishYear());
+        assertEquals("9780441172719", response.getBooks().get(0).getIsbn());
+        assertEquals("https://covers.openlibrary.org/b/id/123-L.jpg", response.getBooks().get(0).getCoverUrl());
+    }
+
+    @Test
+    void mapsMissingMetadataToEmptyCollectionsAndNullOptionals() throws Exception {
+        JsonNode payload = objectMapper.readTree("{\"numFound\":1,\"docs\":[{\"key\":\"/works/OL2W\",\"title\":\"Sparse\"}]}");
+        when(restTemplate.getForObject(anyString(), eq(JsonNode.class))).thenReturn(payload);
+        BookSearchRequest request = new BookSearchRequest();
+        request.setQuery("sparse");
+        BookResponse response = service.searchBooks(request);
+        assertEquals(List.of(), response.getBooks().get(0).getAuthors());
+        assertEquals(List.of(), response.getBooks().get(0).getSubjects());
+        assertNull(response.getBooks().get(0).getIsbn());
+        assertNull(response.getBooks().get(0).getPublishYear());
+        assertNull(response.getBooks().get(0).getCoverUrl());
+    }
+
+    @Test
+    void mapsEmptyUpstreamResults() throws Exception {
+        JsonNode payload = objectMapper.readTree("{\"numFound\":0,\"docs\":[]}");
+        when(restTemplate.getForObject(anyString(), eq(JsonNode.class))).thenReturn(payload);
+        BookSearchRequest request = new BookSearchRequest();
+        request.setQuery("no matches");
+        BookResponse response = service.searchBooks(request);
+        assertEquals(List.of(), response.getBooks());
+        assertEquals(0, response.getTotalElements());
+        assertEquals(0, response.getTotalPages());
+    }
+}

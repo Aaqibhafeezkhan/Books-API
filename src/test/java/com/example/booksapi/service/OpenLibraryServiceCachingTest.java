@@ -5,6 +5,7 @@ import com.example.booksapi.model.BookSearchRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.CacheManager;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
@@ -23,10 +24,14 @@ class OpenLibraryServiceCachingTest {
     @Autowired
     private RestTemplate restTemplate;
 
+    @Autowired
+    private CacheManager cacheManager;
+
     private MockRestServiceServer server;
 
     @BeforeEach
     void setUp() {
+        cacheManager.getCache("bookSearches").clear();
         server = MockRestServiceServer.createServer(restTemplate);
     }
 
