@@ -42,6 +42,7 @@ function makeElement(id) {
             return child;
         },
         append(...children) { children.forEach(child => this.appendChild(child)); },
+        replaceChildren(...children) { this.children = []; children.forEach(child => this.appendChild(child)); },
         remove() {},
         setAttribute() {},
     };
@@ -67,7 +68,8 @@ function createApp(fetchImpl) {
     const document = {
         getElementById(id) { return elements[id] || null; },
         addEventListener(type, callback) { if (type === 'DOMContentLoaded') ready = callback; },
-        createElement(tag) { return makeElement(tag); }
+        createElement(tag) { return makeElement(tag); },
+        createTextNode(text) { return { textContent: text }; }
     };
     const context = {
         document,
@@ -135,6 +137,7 @@ async function testPagingRetainsQueryAndSort() {
     assert.equal(app.elements.nextPage.disabled, false);
 
     await app.elements.nextPage.fire('click');
+    await new Promise(resolve => setImmediate(resolve));
     const second = new URL(calls[1], 'https://books.example');
     assert.equal(second.searchParams.get('page'), '1');
     assert.equal(second.searchParams.get('filterType'), 'author');
@@ -143,6 +146,7 @@ async function testPagingRetainsQueryAndSort() {
     assert.equal(app.elements.pageStatus.textContent, 'Page 2 of 3');
 
     await app.elements.previousPage.fire('click');
+    await new Promise(resolve => setImmediate(resolve));
     assert.equal(new URL(calls[2], 'https://books.example').searchParams.get('page'), '0');
     assert.equal(app.elements.pageStatus.textContent, 'Page 1 of 3');
 }
@@ -183,8 +187,66 @@ async function testNewSearchIgnoresLateOlderResponse() {
     assert.equal(app.elements.loader.classList.contains('hidden'), true);
 }
 
+async function testMetadataRendersAsInertText() {
+    const title = '<script>alert(1)</script>';
+    const author = '<img src=x onerror=alert(1)>';
+    const subject = '<svg onload=alert(1)>';
+    const app = createApp(async () => response({
+        books: [{ title, authors: [author], subjects: [subject], publishYear: 2024, coverUrl: 'javascript:alert(1)' }],
+        page: 0, size: 10, totalElements: 1, totalPages: 1
+    }));
+    app.elements.searchInput.value = 'xss';
+    await app.elements.searchBtn.fire('click');
+    const card = app.elements.bookGrid.children[0];
+    assert.equal(card.children[1].children[0].textContent, title);
+    assert.equal(card.children[1].children[1].textContent, author);
+    assert.equal(card.children[0].children[0].src, 'https://via.placeholder.com/200x300?text=No+Cover');
+    const json = app.elements.jsonResponse.innerHTML;
+    assert.ok(!json.includes('<script>'));
+    assert.ok(!json.includes('<img'));
+    assert.ok(!json.includes('<svg'));
+    assert.ok(json.includes('&lt;script&gt;'));
+    assert.ok(json.includes('&lt;svg'));
+}
+
+async function testCoverUrlProtocolValidation() {
+    const placeholder = 'https://via.placeholder.com/200x300?text=No+Cover';
+    const dangerous = [
+        'javascript:alert(1)',
+        '  JaVaScRiPt:alert(1)  ',
+        'data:text/html,<script>alert(1)</script>',
+        'vbscript:msgbox(1)',
+        '//evil.example/x.jpg',
+        '/covers/x.jpg',
+        'not a url',
+        '',
+        null
+    ];
+    for (const coverUrl of dangerous) {
+        const app = createApp(async () => response({
+            books: [{ title: 'T', authors: [], publishYear: 2024, coverUrl }],
+            page: 0, size: 10, totalElements: 1, totalPages: 1
+        }));
+        app.elements.searchInput.value = 'cover';
+        await app.elements.searchBtn.fire('click');
+        assert.equal(app.elements.bookGrid.children[0].children[0].children[0].src, placeholder, String(coverUrl));
+    }
+    const app = createApp(async () => response({
+        books: [{ title: 'Tom & Jerry <3', authors: [], publishYear: 2024, coverUrl: 'https://covers.example/tom.jpg' }],
+        page: 0, size: 10, totalElements: 1, totalPages: 1
+    }));
+    app.elements.searchInput.value = 'tom';
+    await app.elements.searchBtn.fire('click');
+    const card = app.elements.bookGrid.children[0];
+    assert.equal(card.children[0].children[0].src, 'https://covers.example/tom.jpg');
+    assert.equal(card.children[1].children[0].textContent, 'Tom & Jerry <3');
+    assert.ok(app.elements.jsonResponse.innerHTML.includes('Tom &amp; Jerry &lt;3'));
+}
+
 (async () => {
     await testBookMetadata();
+    await testMetadataRendersAsInertText();
+    await testCoverUrlProtocolValidation();
     await testPagingRetainsQueryAndSort();
     await testNewSearchIgnoresLateOlderResponse();
     console.log('Books API playground tests passed');

@@ -34,8 +34,13 @@ document.addEventListener('DOMContentLoaded', () => {
         params.set('sort', sort);
         const url = window.location.origin + '/api/books/search?' + params.toString();
 
-        curlCommand.innerHTML = '<span class="c-keyword">curl</span> -X GET \\' +
-            '<span class="c-string">"' + url + '"</span>';
+        const keyword = document.createElement('span');
+        keyword.className = 'c-keyword';
+        keyword.textContent = 'curl';
+        const urlSpan = document.createElement('span');
+        urlSpan.className = 'c-string';
+        urlSpan.textContent = '"' + url + '"';
+        curlCommand.replaceChildren(keyword, document.createTextNode(' -X GET \\'), urlSpan);
     };
 
     const updatePagination = (data, requestedPage) => {
@@ -111,6 +116,9 @@ document.addEventListener('DOMContentLoaded', () => {
         if (typeof json !== 'string') {
             json = JSON.stringify(json, null, 2);
         }
+        // Book metadata is upstream-controlled: escape it before this
+        // string is assigned via innerHTML, so tags render as inert text.
+        json = json.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         return json.replace(/("(\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?)/g, (match) => {
             let cls = 'c-number';
             if (/^"/.test(match)) {
@@ -128,8 +136,18 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     };
 
+    const safeHttpUrl = (value) => {
+        if (typeof value !== 'string' || !value.trim()) return null;
+        try {
+            const url = new URL(value.trim());
+            return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null;
+        } catch {
+            return null;
+        }
+    };
+
     const displayResults = (data) => {
-        bookGrid.innerHTML = '';
+        bookGrid.replaceChildren();
         resultsSection.classList.remove('hidden');
 
         if (!data.books || data.books.length === 0) {
@@ -154,9 +172,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     ? rawYear.trim()
                     : '';
 
-            const cover = typeof book.coverUrl === 'string' && /^https?:\/\//i.test(book.coverUrl)
-                ? book.coverUrl
-                : 'https://via.placeholder.com/200x300?text=No+Cover';
+            const cover = safeHttpUrl(book.coverUrl) || 'https://via.placeholder.com/200x300?text=No+Cover';
 
             const thumb = document.createElement('div');
             thumb.className = 'mini-thumb';
