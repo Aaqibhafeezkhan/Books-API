@@ -32,4 +32,11 @@ public class BookSearchRequest {
     public boolean isFilterComplete() {
         return (filterType == null) == (filterValue == null);
     }
+
+    @AssertTrue(message = "Provide a non-blank query or a complete non-blank filter")
+    public boolean isSearchInputPresent() {
+        boolean hasQuery = query != null && !query.isBlank();
+        boolean hasFilter = filterType != null && filterValue != null && !filterValue.isBlank();
+        return hasQuery || hasFilter;
+    }
 }
