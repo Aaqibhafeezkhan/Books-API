@@ -95,7 +95,7 @@ Search by subject or ISBN by setting `filterType` to `subject` or `isbn` and sup
 | `query` | — | General search query. Maximum 200 characters. |
 | `filterType` | — | Optional field search: `author`, `subject`, or `isbn`. |
 | `filterValue` | — | Value for the selected field filter. Maximum 200 characters. |
-| `page` | `0` | Zero-based page index. Must be 0 or greater. |
+| `page` | `0` | Zero-based page index. Valid range: 0 to 1000. |
 | `size` | `10` | Number of results per page. Valid range: 1–100. |
 | `sort` | `relevance` | Result order: `relevance`, `title`, `newest`, or `oldest`. |
 

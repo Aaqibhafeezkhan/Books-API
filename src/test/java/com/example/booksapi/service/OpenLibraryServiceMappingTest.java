@@ -5,15 +5,18 @@ import com.example.booksapi.model.BookSearchRequest;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.web.client.RestTemplate;
 
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class OpenLibraryServiceMappingTest {
@@ -37,6 +40,22 @@ class OpenLibraryServiceMappingTest {
         assertEquals("1965", response.getBooks().get(0).getPublishYear());
         assertEquals("9780441172719", response.getBooks().get(0).getIsbn());
         assertEquals("https://covers.openlibrary.org/b/id/123-L.jpg", response.getBooks().get(0).getCoverUrl());
+    }
+
+    @Test
+    void convertsTheMaximumPageToOneBasedUpstreamPage() throws Exception {
+        JsonNode payload = objectMapper.readTree("{\"numFound\":0,\"docs\":[]}");
+        when(restTemplate.getForObject(anyString(), eq(JsonNode.class))).thenReturn(payload);
+        BookSearchRequest request = new BookSearchRequest();
+        request.setQuery("dune");
+        request.setPage(BookSearchRequest.MAX_PAGE);
+
+        service.searchBooks(request);
+
+        ArgumentCaptor<String> url = ArgumentCaptor.forClass(String.class);
+        verify(restTemplate).getForObject(url.capture(), eq(JsonNode.class));
+        assertTrue(url.getValue().contains("page=" + (BookSearchRequest.MAX_PAGE + 1)),
+                "Expected the one-based upstream page in " + url.getValue());
     }
 
     @Test

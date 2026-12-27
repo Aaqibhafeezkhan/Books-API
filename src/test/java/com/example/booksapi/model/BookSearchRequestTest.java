@@ -1,8 +1,11 @@
 package com.example.booksapi.model;
 
+import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import org.junit.jupiter.api.Test;
+
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -11,6 +14,34 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class BookSearchRequestTest {
 
     private final Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
+
+    @Test
+    void acceptsPageZeroAndTheMaximumPage() {
+        BookSearchRequest zero = new BookSearchRequest();
+        zero.setQuery("dune");
+        zero.setPage(0);
+        assertTrue(validator.validate(zero).isEmpty());
+
+        BookSearchRequest maximum = new BookSearchRequest();
+        maximum.setQuery("dune");
+        maximum.setPage(BookSearchRequest.MAX_PAGE);
+        assertTrue(validator.validate(maximum).isEmpty());
+    }
+
+    @Test
+    void rejectsAPageAboveTheMaximum() {
+        for (int page : new int[]{BookSearchRequest.MAX_PAGE + 1, Integer.MAX_VALUE}) {
+            BookSearchRequest request = new BookSearchRequest();
+            request.setQuery("dune");
+            request.setPage(page);
+
+            Set<ConstraintViolation<BookSearchRequest>> violations = validator.validate(request);
+
+            assertEquals(1, violations.size(), "Expected one violation for page " + page);
+            assertEquals("page must not exceed " + BookSearchRequest.MAX_PAGE,
+                    violations.iterator().next().getMessage());
+        }
+    }
 
     @Test
     void relevanceIsTheDefaultSort() {
