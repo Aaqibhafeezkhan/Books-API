@@ -3,17 +3,31 @@ package com.example.booksapi.config;
 import com.example.booksapi.model.ApiErrorResponse;
 import com.example.booksapi.model.BookSearchRequest;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.validation.BindException;
 import org.springframework.validation.FieldError;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.HttpServerErrorException;
+import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.ResourceAccessException;
+
+import java.nio.charset.StandardCharsets;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class GlobalExceptionHandlerTest {
     private final GlobalExceptionHandler handler = new GlobalExceptionHandler();
@@ -22,6 +36,89 @@ class GlobalExceptionHandlerTest {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setRequestURI("/api/books/search");
         return request;
+    }
+
+    private HttpStatusCodeException upstreamError(HttpStatus status, String retryAfter) {
+        HttpHeaders headers = new HttpHeaders();
+        if (retryAfter != null) {
+            headers.set(HttpHeaders.RETRY_AFTER, retryAfter);
+        }
+        byte[] body = "private upstream body".getBytes(StandardCharsets.UTF_8);
+        return status.is4xxClientError()
+                ? HttpClientErrorException.create(status, "private status text", headers, body, StandardCharsets.UTF_8)
+                : HttpServerErrorException.create(status, "private status text", headers, body, StandardCharsets.UTF_8);
+    }
+
+    private ResponseEntity<ApiErrorResponse> handleRateLimit(String retryAfter) {
+        return handler.handleUpstreamHttpError(
+                upstreamError(HttpStatus.TOO_MANY_REQUESTS, retryAfter), request());
+    }
+
+    private void assertRateLimitedContract(ResponseEntity<ApiErrorResponse> response) {
+        assertEquals(HttpStatus.TOO_MANY_REQUESTS, response.getStatusCode());
+        assertEquals(429, response.getBody().status());
+        assertEquals("UPSTREAM_RATE_LIMITED", response.getBody().errorCode());
+        assertEquals("/api/books/search", response.getBody().path());
+        assertTrue(response.getBody().fieldErrors().isEmpty());
+        assertFalse(response.getBody().toString().contains("private"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"1,1", "120,120", "86400,86400", "' 30 ',30"})
+    void rateLimitPreservesValidDelaySeconds(String upstreamValue, String expectedValue) {
+        ResponseEntity<ApiErrorResponse> response = handleRateLimit(upstreamValue);
+        assertRateLimitedContract(response);
+        assertEquals(expectedValue, response.getHeaders().getFirst(HttpHeaders.RETRY_AFTER));
+    }
+
+    @Test
+    void rateLimitConvertsFutureHttpDateToDelaySeconds() {
+        String retryAt = DateTimeFormatter.RFC_1123_DATE_TIME.format(
+                ZonedDateTime.now(ZoneOffset.UTC).plusHours(1));
+        ResponseEntity<ApiErrorResponse> response = handleRateLimit(retryAt);
+        assertRateLimitedContract(response);
+        long seconds = Long.parseLong(response.getHeaders().getFirst(HttpHeaders.RETRY_AFTER));
+        assertTrue(seconds > 3500 && seconds <= 3600);
+    }
+
+    @Test
+    void rateLimitWithoutRetryAfterOmitsHeader() {
+        ResponseEntity<ApiErrorResponse> response = handleRateLimit(null);
+        assertRateLimitedContract(response);
+        assertNull(response.getHeaders().getFirst(HttpHeaders.RETRY_AFTER));
+    }
+
+    @Test
+    void rateLimitWithoutUpstreamHeadersOmitsHeader() {
+        ResponseEntity<ApiErrorResponse> response = handler.handleUpstreamHttpError(
+                new HttpClientErrorException(HttpStatus.TOO_MANY_REQUESTS), request());
+        assertRateLimitedContract(response);
+        assertNull(response.getHeaders().getFirst(HttpHeaders.RETRY_AFTER));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "", "   ", "0", "-5", "+5", "1.5", "soon", "86401", "9999999999999999999",
+            "Wed, 21 Oct 2015 07:28:00 GMT", "Fri, 31 Dec 9999 23:59:59 GMT",
+            "120\r\nX-Injected: true", "120\r\n", "\n120"
+    })
+    void rateLimitOmitsUnsafeRetryAfter(String upstreamValue) {
+        ResponseEntity<ApiErrorResponse> response = handleRateLimit(upstreamValue);
+        assertRateLimitedContract(response);
+        assertNull(response.getHeaders().getFirst(HttpHeaders.RETRY_AFTER));
+        assertNull(response.getHeaders().getFirst("X-Injected"));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = HttpStatus.class,
+            names = {"NOT_FOUND", "INTERNAL_SERVER_ERROR", "BAD_GATEWAY", "SERVICE_UNAVAILABLE"})
+    void nonRateLimitUpstreamErrorsKeepBadGatewayContract(HttpStatus upstreamStatus) {
+        ResponseEntity<ApiErrorResponse> response = handler.handleUpstreamHttpError(
+                upstreamError(upstreamStatus, "120"), request());
+        assertEquals(HttpStatus.BAD_GATEWAY, response.getStatusCode());
+        assertEquals("UPSTREAM_HTTP_ERROR", response.getBody().errorCode());
+        assertNull(response.getHeaders().getFirst(HttpHeaders.RETRY_AFTER));
+        assertFalse(response.getBody().toString().contains("private"));
     }
 
     @Test
