@@ -23,6 +23,7 @@ public class OpenLibraryService {
 
     @Cacheable(
             cacheNames = "bookSearches",
+            sync = true,
             key = "new org.springframework.cache.interceptor.SimpleKey(#request.query, #request.filterType, #request.filterValue, #request.page, #request.size, #request.sort)")
     public BookResponse searchBooks(BookSearchRequest request) {
         String url = buildSearchUrl(request);

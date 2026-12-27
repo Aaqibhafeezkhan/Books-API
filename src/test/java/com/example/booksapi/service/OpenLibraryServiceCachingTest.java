@@ -2,6 +2,7 @@ package com.example.booksapi.service;
 
 import com.example.booksapi.BooksApiApplication;
 import com.example.booksapi.model.BookSearchRequest;
+import com.example.booksapi.model.BookResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -10,13 +11,28 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestTemplate;
+import org.springframework.web.client.HttpServerErrorException;
 
+import java.time.Duration;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+
+import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
 
 @SpringBootTest(classes = BooksApiApplication.class)
 class OpenLibraryServiceCachingTest {
+
+    private static final String DUNE_URL = "https://openlibrary.org/search.json?page=1&limit=10&q=dune";
+    private static final String DUNE_RESPONSE = """
+            {"numFound":1,"docs":[{"key":"/works/OL1W","title":"Dune","author_name":["Frank Herbert"]}]}
+            """;
 
     @Autowired
     private OpenLibraryService openLibraryService;
@@ -61,5 +77,109 @@ class OpenLibraryServiceCachingTest {
         openLibraryService.searchBooks(repeatedRequest);
 
         server.verify();
+    }
+
+    @Test
+    void concurrentIdenticalSearchesShareOneUpstreamResponse() throws Exception {
+        CountDownLatch upstreamStarted = new CountDownLatch(1);
+        CountDownLatch releaseUpstream = new CountDownLatch(1);
+        server.expect(requestTo(DUNE_URL)).andRespond(request -> {
+            upstreamStarted.countDown();
+            waitForRelease(releaseUpstream);
+            return withSuccess(DUNE_RESPONSE, MediaType.APPLICATION_JSON).createResponse(request);
+        });
+
+        FutureTask<BookResponse> first = new FutureTask<>(() -> openLibraryService.searchBooks(query("dune")));
+        FutureTask<BookResponse> second = new FutureTask<>(() -> openLibraryService.searchBooks(query("dune")));
+        Thread firstCaller = new Thread(first, "first-search");
+        Thread secondCaller = new Thread(second, "same-key-search");
+        firstCaller.start();
+        try {
+            assertTrue(upstreamStarted.await(5, TimeUnit.SECONDS));
+            secondCaller.start();
+            // Keep the first request in flight until the second caller is waiting
+            // for the cache load or has already attempted an unexpected request.
+            await().atMost(Duration.ofSeconds(5)).until(() ->
+                    secondCaller.getState() == Thread.State.BLOCKED
+                            || secondCaller.getState() == Thread.State.WAITING
+                            || second.isDone());
+        } finally {
+            releaseUpstream.countDown();
+            firstCaller.join(5000);
+            secondCaller.join(5000);
+        }
+
+        assertDune(first.get(5, TimeUnit.SECONDS));
+        assertDune(second.get(5, TimeUnit.SECONDS));
+        server.verify();
+    }
+
+    @Test
+    void differentSearchKeysLoadIndependently() throws Exception {
+        CountDownLatch upstreamStarted = new CountDownLatch(1);
+        CountDownLatch releaseUpstream = new CountDownLatch(1);
+        server.expect(requestTo(DUNE_URL)).andRespond(request -> {
+            upstreamStarted.countDown();
+            waitForRelease(releaseUpstream);
+            return withSuccess(DUNE_RESPONSE, MediaType.APPLICATION_JSON).createResponse(request);
+        });
+        server.expect(requestTo("https://openlibrary.org/search.json?page=1&limit=10&q=foundation"))
+                .andRespond(withSuccess("""
+                        {"numFound":1,"docs":[{"key":"/works/OL2W","title":"Foundation"}]}
+                        """, MediaType.APPLICATION_JSON));
+
+        FutureTask<BookResponse> first = new FutureTask<>(() -> openLibraryService.searchBooks(query("dune")));
+        FutureTask<BookResponse> second = new FutureTask<>(() -> openLibraryService.searchBooks(query("foundation")));
+        Thread firstCaller = new Thread(first, "first-search");
+        Thread secondCaller = new Thread(second, "different-key-search");
+        firstCaller.start();
+        try {
+            assertTrue(upstreamStarted.await(5, TimeUnit.SECONDS));
+            secondCaller.start();
+            // A different key must finish before the first HTTP response is released.
+            assertEquals("Foundation", second.get(5, TimeUnit.SECONDS).getBooks().get(0).getTitle());
+        } finally {
+            releaseUpstream.countDown();
+            firstCaller.join(5000);
+            secondCaller.join(5000);
+        }
+
+        assertDune(first.get(5, TimeUnit.SECONDS));
+        server.verify();
+    }
+
+    @Test
+    void failedLoadIsNotCachedAndCanBeRetried() {
+        server.expect(requestTo(DUNE_URL)).andRespond(withServerError());
+        server.expect(requestTo(DUNE_URL)).andRespond(withSuccess(DUNE_RESPONSE, MediaType.APPLICATION_JSON));
+
+        assertThrows(HttpServerErrorException.class, () -> openLibraryService.searchBooks(query("dune")));
+        assertDune(openLibraryService.searchBooks(query("dune")));
+        assertDune(openLibraryService.searchBooks(query("dune")));
+        server.verify();
+    }
+
+    private static BookSearchRequest query(String value) {
+        BookSearchRequest request = new BookSearchRequest();
+        request.setQuery(value);
+        return request;
+    }
+
+    private static void assertDune(BookResponse response) {
+        assertEquals(1, response.getTotalElements());
+        assertEquals(0, response.getPage());
+        assertEquals(10, response.getSize());
+        assertEquals(1, response.getBooks().size());
+        assertEquals("Dune", response.getBooks().get(0).getTitle());
+        assertEquals("Frank Herbert", response.getBooks().get(0).getAuthors().get(0));
+    }
+
+    private static void waitForRelease(CountDownLatch releaseUpstream) {
+        try {
+            assertTrue(releaseUpstream.await(10, TimeUnit.SECONDS), "Timed out waiting to release mocked upstream");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError("Interrupted while waiting to release mocked upstream", e);
+        }
     }
 }

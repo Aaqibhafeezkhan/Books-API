@@ -172,7 +172,7 @@ The API maps `title` to Open Library's title sort, `newest` to `new`, and `oldes
 
 ## Caching
 
-Search responses are cached using Caffeine. The cache key includes the query, filter type, filter value, page, page size, and sort. This keeps differently ordered searches and pages separate while allowing identical requests to reuse a cached result.
+Search responses are cached using Caffeine. The cache key includes the query, filter type, filter value, page, page size, and sort. This keeps differently ordered searches and pages separate while allowing identical requests to reuse a cached result. Concurrent requests for the same uncached search share a single upstream load; a failed load is not cached and can be retried.
 
 ## Deployment
 
