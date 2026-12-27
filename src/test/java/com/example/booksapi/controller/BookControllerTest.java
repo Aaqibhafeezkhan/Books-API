@@ -2,6 +2,7 @@ package com.example.booksapi.controller;
 
 import com.example.booksapi.config.GlobalExceptionHandler;
 import com.example.booksapi.model.BookResponse;
+import com.example.booksapi.model.BookSearchRequest;
 import com.example.booksapi.service.OpenLibraryService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -37,6 +38,16 @@ class BookControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.books").isArray())
                 .andExpect(jsonPath("$.page").value(0));
+    }
+
+    @Test
+    void rejectsAPageAboveTheMaximum() throws Exception {
+        mockMvc.perform(get("/api/books/search")
+                        .param("query", "dune")
+                        .param("page", String.valueOf(BookSearchRequest.MAX_PAGE + 1)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.fieldErrors.page").value("page must not exceed " + BookSearchRequest.MAX_PAGE));
     }
 
     @Test
