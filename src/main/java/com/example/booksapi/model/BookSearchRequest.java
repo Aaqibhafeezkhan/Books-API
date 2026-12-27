@@ -9,6 +9,9 @@ import lombok.Data;
 
 @Data
 public class BookSearchRequest {
+    /** Largest accepted zero-based page index; with size at most 100 this is at most 100,000 results deep. */
+    public static final int MAX_PAGE = 1000;
+
     @Size(max = 200)
     private String query;
 
@@ -19,6 +22,7 @@ public class BookSearchRequest {
     private String filterValue;
 
     @Min(value = 0, message = "page must be greater than or equal to 0")
+    @Max(value = MAX_PAGE, message = "page must not exceed " + MAX_PAGE)
     private int page = 0;
 
     @Min(value = 1, message = "size must be at least 1")
