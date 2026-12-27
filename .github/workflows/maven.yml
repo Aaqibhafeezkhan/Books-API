@@ -1,8 +1,6 @@
 name: Maven build and tests
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
