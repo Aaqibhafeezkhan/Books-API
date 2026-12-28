@@ -86,11 +86,17 @@ public class GlobalExceptionHandler {
             return OptionalLong.empty();
         }
         String trimmed = value.trim();
+        if (trimmed.isEmpty()) {
+            return OptionalLong.empty();
+        }
         if (DELAY_SECONDS.matcher(trimmed).matches()) {
             return withinRetryAfterBounds(Long.parseLong(trimmed));
         }
         try {
             ZonedDateTime retryAt = headers.getFirstZonedDateTime(HttpHeaders.RETRY_AFTER);
+            if (retryAt == null) {
+                return OptionalLong.empty();
+            }
             Duration delay = Duration.between(Instant.now(), retryAt.toInstant());
             return withinRetryAfterBounds(delay.getSeconds() + (delay.getNano() > 0 ? 1 : 0));
         } catch (IllegalArgumentException ex) {
