@@ -11,6 +11,9 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.StreamSupport;
 
 @Service
 public class OpenLibraryService {
@@ -79,10 +82,14 @@ public class OpenLibraryService {
                     });
                 }
                 book.setSubjects(subjects);
-                if (doc.path("isbn").isArray() && !doc.path("isbn").isEmpty()
-                        && doc.path("isbn").get(0).isTextual()) {
-                    book.setIsbn(doc.path("isbn").get(0).asText());
-                }
+                List<String> isbnValues = StreamSupport.stream(doc.path("isbn").spliterator(), false)
+                        .filter(JsonNode::isTextual)
+                        .map(JsonNode::asText)
+                        .filter(isbn -> !isbn.isBlank())
+                        .distinct()
+                        .toList();
+                book.setIsbns(isbnValues);
+                book.setIsbn(isbnValues.stream().findFirst().orElse(null));
                 if (doc.hasNonNull("cover_i")) {
                     book.setCoverUrl("https://covers.openlibrary.org/b/id/" + doc.get("cover_i").asText() + "-L.jpg");
                 }

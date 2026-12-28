@@ -28,7 +28,8 @@ class OpenLibraryServiceMappingTest {
     void mapsCompleteBookMetadata() throws Exception {
         JsonNode payload = objectMapper.readTree("""
                 {"numFound":1,"docs":[{"key":"/works/OL1W","title":"Dune","author_name":["Frank Herbert"],
-                "first_publish_year":1965,"subject":["Science fiction"],"isbn":["9780441172719"],"cover_i":123}]}
+                "first_publish_year":1965,"subject":["Science fiction"],
+                "isbn":["9780441172719","0441172717","9780441172719",""],"cover_i":123}]}
                 """);
         when(restTemplate.getForObject(anyString(), eq(JsonNode.class))).thenReturn(payload);
         BookSearchRequest request = new BookSearchRequest();
@@ -39,6 +40,7 @@ class OpenLibraryServiceMappingTest {
         assertEquals("Frank Herbert", response.getBooks().get(0).getAuthors().get(0));
         assertEquals("1965", response.getBooks().get(0).getPublishYear());
         assertEquals("9780441172719", response.getBooks().get(0).getIsbn());
+        assertEquals(List.of("9780441172719", "0441172717"), response.getBooks().get(0).getIsbns());
         assertEquals("https://covers.openlibrary.org/b/id/123-L.jpg", response.getBooks().get(0).getCoverUrl());
     }
 
@@ -68,8 +70,54 @@ class OpenLibraryServiceMappingTest {
         assertEquals(List.of(), response.getBooks().get(0).getAuthors());
         assertEquals(List.of(), response.getBooks().get(0).getSubjects());
         assertNull(response.getBooks().get(0).getIsbn());
+        assertEquals(List.of(), response.getBooks().get(0).getIsbns());
         assertNull(response.getBooks().get(0).getPublishYear());
         assertNull(response.getBooks().get(0).getCoverUrl());
+    }
+
+    @Test
+    void mapsZeroIsbnsToAnEmptyList() throws Exception {
+        JsonNode payload = objectMapper.readTree("""
+                {"numFound":1,"docs":[{"key":"/works/OL4W","title":"No ISBNs","isbn":[]}]}
+                """);
+        when(restTemplate.getForObject(anyString(), eq(JsonNode.class))).thenReturn(payload);
+        BookSearchRequest request = new BookSearchRequest();
+        request.setQuery("no isbns");
+
+        BookResponse response = service.searchBooks(request);
+
+        assertEquals(List.of(), response.getBooks().get(0).getIsbns());
+        assertNull(response.getBooks().get(0).getIsbn());
+    }
+
+    @Test
+    void mapsOneIsbnToBothIsbnFields() throws Exception {
+        JsonNode payload = objectMapper.readTree("""
+                {"numFound":1,"docs":[{"key":"/works/OL5W","title":"One ISBN","isbn":["9780441172719"]}]}
+                """);
+        when(restTemplate.getForObject(anyString(), eq(JsonNode.class))).thenReturn(payload);
+        BookSearchRequest request = new BookSearchRequest();
+        request.setQuery("one isbn");
+
+        BookResponse response = service.searchBooks(request);
+
+        assertEquals(List.of("9780441172719"), response.getBooks().get(0).getIsbns());
+        assertEquals("9780441172719", response.getBooks().get(0).getIsbn());
+    }
+
+    @Test
+    void mapsNoTextualIsbnsToAnEmptyList() throws Exception {
+        JsonNode payload = objectMapper.readTree("""
+                {"numFound":1,"docs":[{"key":"/works/OL3W","title":"No ISBNs","isbn":[null,9780441172719]}]}
+                """);
+        when(restTemplate.getForObject(anyString(), eq(JsonNode.class))).thenReturn(payload);
+        BookSearchRequest request = new BookSearchRequest();
+        request.setQuery("no isbns");
+
+        BookResponse response = service.searchBooks(request);
+
+        assertEquals(List.of(), response.getBooks().get(0).getIsbns());
+        assertNull(response.getBooks().get(0).getIsbn());
     }
 
     @Test
