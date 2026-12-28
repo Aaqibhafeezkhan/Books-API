@@ -11,6 +11,7 @@ A Java 17 and Spring Boot REST API for searching and discovering books through t
 - Search Open Library by query, author, subject, or ISBN.
 - Paginated results with a consistent response model.
 - In-process response caching with configurable expiry and capacity.
+- Conditional search responses with ETag and If-None-Match (304 Not Modified).
 - Upstream timeout configuration and standardized upstream error responses.
 - Swagger UI and an OpenAPI JSON document through Springdoc.
 - A browser playground served by the Spring Boot application.
@@ -126,6 +127,18 @@ Example response shape:
 ```
 
 The returned books and totals depend on the current upstream Open Library results.
+
+#### Conditional requests
+
+Successful search responses include a strong `ETag` header. The tag is derived from the search parameters (`query`, `filterType`, `filterValue`, `sort`, `page`, `size`) and the mapped response content, so a different query, page, filter, sort order, or result set produces a different tag.
+
+Send the tag back in an `If-None-Match` header to skip downloading an unchanged body:
+
+```bash
+curl -i -H 'If-None-Match: "<etag>"' "http://localhost:8080/api/books/search?query=dune"
+```
+
+When the validator matches, the API returns `304 Not Modified` with the current `ETag` header and no body. Matching follows RFC 9110 weak comparison: the `W/` prefix is ignored, a comma-separated list matches when any tag matches, and `*` matches the current representation. An absent, stale, or malformed validator gets the normal `200 OK` response with a fresh `ETag`. Validation and upstream error responses do not include an `ETag`.
 
 ### API documentation
 
