@@ -136,7 +136,7 @@ When the application is running locally:
 
 ### Error handling
 
-Upstream connectivity failures return HTTP 503. Unexpected upstream HTTP responses return HTTP 502. Unhandled server errors return HTTP 500. These responses use the following shape:
+Upstream connectivity failures return HTTP 503. Upstream rate limiting returns HTTP 429. Other unexpected upstream HTTP responses return HTTP 502. Unhandled server errors return HTTP 500. These responses use the following shape:
 
 ```json
 {
@@ -145,6 +145,8 @@ Upstream connectivity failures return HTTP 503. Unexpected upstream HTTP respons
   "status": 503
 }
 ```
+
+When Open Library responds with HTTP 429, the API returns HTTP 429 with errorCode `UPSTREAM_RATE_LIMITED`. A `Retry-After` header in seconds is included only when Open Library provides a delay greater than zero and no longer than 24 hours, either as delta-seconds or as an HTTP-date. Otherwise the header is omitted. The API does not retry automatically.
 
 Invalid request parameters return HTTP 400 with errorCode VALIDATION_ERROR and a fieldErrors object keyed by request field.
 
