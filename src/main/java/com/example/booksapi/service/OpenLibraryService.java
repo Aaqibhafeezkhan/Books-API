@@ -11,13 +11,13 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
-import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
 
 @Service
 public class OpenLibraryService {
     private static final String OPEN_LIBRARY_API_URL = "https://openlibrary.org/search.json";
+    private static final String SEARCH_FIELDS =
+            "key,title,author_name,first_publish_year,subject,isbn,cover_i";
     private final RestTemplate restTemplate;
 
     public OpenLibraryService(RestTemplate restTemplate) {
@@ -37,7 +37,8 @@ public class OpenLibraryService {
     private String buildSearchUrl(BookSearchRequest request) {
         UriComponentsBuilder builder = UriComponentsBuilder.fromHttpUrl(OPEN_LIBRARY_API_URL)
                 .queryParam("page", request.getPage() + 1)
-                .queryParam("limit", request.getSize());
+                .queryParam("limit", request.getSize())
+                .queryParam("fields", SEARCH_FIELDS);
         if (request.getFilterType() != null) {
             switch (request.getFilterType().toLowerCase()) {
                 case "author" -> builder.queryParam("author", request.getFilterValue());

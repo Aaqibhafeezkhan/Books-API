@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.web.client.RestTemplate;
+import org.springframework.web.util.UriComponentsBuilder;
 
 import java.util.List;
 
@@ -16,6 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -23,6 +25,31 @@ class OpenLibraryServiceMappingTest {
     private final RestTemplate restTemplate = mock(RestTemplate.class);
     private final OpenLibraryService service = new OpenLibraryService(restTemplate);
     private final ObjectMapper objectMapper = new ObjectMapper();
+
+    @Test
+    void requestsEveryFieldConsumedByTheResponseMapper() {
+        JsonNode payload = objectMapper.createObjectNode().putArray("docs");
+        when(restTemplate.getForObject(anyString(), eq(JsonNode.class))).thenReturn(payload);
+        BookSearchRequest general = new BookSearchRequest();
+        general.setQuery("dune");
+        BookSearchRequest subject = new BookSearchRequest();
+        subject.setFilterType("subject");
+        subject.setFilterValue("science fiction");
+        BookSearchRequest isbn = new BookSearchRequest();
+        isbn.setFilterType("isbn");
+        isbn.setFilterValue("9780441172719");
+
+        List.of(general, subject, isbn).forEach(service::searchBooks);
+
+        ArgumentCaptor<String> urls = ArgumentCaptor.forClass(String.class);
+        verify(restTemplate, times(3)).getForObject(urls.capture(), eq(JsonNode.class));
+        for (String url : urls.getAllValues()) {
+            assertEquals(
+                    "key,title,author_name,first_publish_year,subject,isbn,cover_i",
+                    UriComponentsBuilder.fromUriString(url).build().getQueryParams().getFirst("fields"),
+                    url);
+        }
+    }
 
     @Test
     void mapsCompleteBookMetadata() throws Exception {
