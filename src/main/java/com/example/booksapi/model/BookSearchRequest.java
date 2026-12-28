@@ -37,6 +37,11 @@ public class BookSearchRequest {
         return (filterType == null) == (filterValue == null);
     }
 
+    @AssertTrue(message = "Use either a free-text query or a field filter, not both")
+    public boolean isQueryFilterExclusive() {
+        return query == null || query.isBlank() || filterType == null;
+    }
+
     @AssertTrue(message = "Provide a non-blank query or a complete non-blank filter")
     public boolean isSearchInputPresent() {
         boolean hasQuery = query != null && !query.isBlank();

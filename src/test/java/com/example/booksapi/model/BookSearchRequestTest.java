@@ -127,6 +127,30 @@ class BookSearchRequestTest {
     }
 
     @Test
+    void rejectsCombiningNonBlankQueryWithFieldFilters() {
+        for (String filterType : new String[]{"author", "subject", "isbn"}) {
+            BookSearchRequest request = new BookSearchRequest();
+            request.setQuery("Dune");
+            request.setFilterType(filterType);
+            request.setFilterValue("Frank Herbert");
+
+            assertTrue(validator.validate(request).stream()
+                    .anyMatch(violation -> violation.getPropertyPath().toString().equals("queryFilterExclusive")),
+                    "Expected combined query and " + filterType + " filter to be rejected");
+        }
+    }
+
+    @Test
+    void acceptsBlankQueryAlongsideACompleteFieldFilter() {
+        BookSearchRequest request = new BookSearchRequest();
+        request.setQuery("   ");
+        request.setFilterType("author");
+        request.setFilterValue("Frank Herbert");
+
+        assertTrue(validator.validate(request).isEmpty());
+    }
+
+    @Test
     void acceptsOnlyDocumentedSortValues() {
         for (String sort : new String[]{"relevance", "title", "newest", "oldest"}) {
             BookSearchRequest request = new BookSearchRequest();
