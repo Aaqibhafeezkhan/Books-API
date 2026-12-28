@@ -20,7 +20,7 @@ A Java 17 and Spring Boot REST API for searching and discovering books through t
 
 A search request follows this path:
 
-1. `BookController` exposes `GET /api/books/search` and validates the request.
+1. `BookController` exposes `GET /api/v1/books/search` as the versioned endpoint and retains `GET /api/books/search` as a compatibility alias. Both routes validate the same request contract.
 2. `OpenLibraryService` builds the upstream Open Library query and maps returned documents into the API's `BookResponse` model.
 3. The Spring Cache abstraction and Caffeine cache reuse identical searches within the configured TTL.
 4. `WebConfig` configures the Open Library HTTP client's connect and read timeouts.
@@ -75,18 +75,20 @@ mvn clean package
 
 ### Search books
 
-`GET /api/books/search`
+`GET /api/v1/books/search`
+
+New clients should use the versioned route. The existing `GET /api/books/search` route remains available as a compatibility alias with the same request, response, validation, and conditional-request behavior. No removal date is set for the unversioned route; future breaking API changes should use a new versioned namespace rather than changing the v1 contract in place.
 
 General search:
 
 ```bash
-curl "http://localhost:8080/api/books/search?query=dune"
+curl "http://localhost:8080/api/v1/books/search?query=dune"
 ```
 
 Search by author:
 
 ```bash
-curl "http://localhost:8080/api/books/search?filterType=author&filterValue=Frank+Herbert"
+curl "http://localhost:8080/api/v1/books/search?filterType=author&filterValue=Frank+Herbert"
 ```
 
 Search by subject or ISBN by setting `filterType` to `subject` or `isbn` and supplying the matching `filterValue`.
@@ -137,7 +139,7 @@ Successful search responses include a strong `ETag` header. The tag is derived f
 Send the tag back in an `If-None-Match` header to skip downloading an unchanged body:
 
 ```bash
-curl -i -H 'If-None-Match: "<etag>"' "http://localhost:8080/api/books/search?query=dune"
+curl -i -H 'If-None-Match: "<etag>"' "http://localhost:8080/api/v1/books/search?query=dune"
 ```
 
 When the validator matches, the API returns `304 Not Modified` with the current `ETag` header and no body. Matching follows RFC 9110 weak comparison: the `W/` prefix is ignored, a comma-separated list matches when any tag matches, and `*` matches the current representation. An absent, stale, or malformed validator gets the normal `200 OK` response with a fresh `ETag`. Validation and upstream error responses do not include an `ETag`.

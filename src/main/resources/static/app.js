@@ -32,7 +32,7 @@ document.addEventListener('DOMContentLoaded', () => {
         params.set('page', String(currentPage));
         params.set('size', '10');
         params.set('sort', sort);
-        const url = window.location.origin + '/api/books/search?' + params.toString();
+        const url = window.location.origin + '/api/v1/books/search?' + params.toString();
 
         const keyword = document.createElement('span');
         keyword.className = 'c-keyword';
@@ -93,7 +93,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 params.set('filterValue', query);
             }
 
-            const response = await fetch('/api/books/search?' + params.toString(), {
+            const response = await fetch('/api/v1/books/search?' + params.toString(), {
                 signal: controller.signal
             });
             let data;
