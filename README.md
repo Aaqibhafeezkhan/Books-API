@@ -156,6 +156,20 @@ The response also includes a stable errorCode, request path, and ISO-8601 timest
 
 Actuator exposes only GET /actuator/health, GET /actuator/health/liveness, and GET /actuator/health/readiness. Health details and unrelated management endpoints are not publicly exposed.
 
+### Cache management endpoints
+
+Cache statistics and eviction are disabled by default. When enabled, both routes require the shared token in the `X-Cache-Admin-Token` header; the token is compared in constant time.
+
+- `GET /api/cache/stats` returns the entry count, hit, miss, load and eviction counts, request count and hit rate for the `bookSearches` cache.
+- `DELETE /api/cache/bookSearches` evicts every cached search response and reports how many entries were removed.
+
+When management is disabled, both routes return `404` with errorCode `NOT_FOUND`. If management is enabled without a non-blank token, both routes fail closed with `503` and errorCode `CACHE_MANAGEMENT_UNAVAILABLE`. A missing or wrong token returns `401` with errorCode `UNAUTHORIZED`. Responses use `Cache-Control: no-store` and the standard error response shape.
+
+```bash
+curl -H "X-Cache-Admin-Token: $BOOKS_CACHE_MANAGEMENT_TOKEN" http://localhost:8080/api/cache/stats
+curl -X DELETE -H "X-Cache-Admin-Token: $BOOKS_CACHE_MANAGEMENT_TOKEN" http://localhost:8080/api/cache/bookSearches
+```
+
 ## Configuration
 
 The following environment variables can be used to tune the application. Defaults are defined in `application.properties`.
@@ -167,6 +181,8 @@ The following environment variables can be used to tune the application. Default
 | `OPENLIBRARY_READ_TIMEOUT_MS` | `5000` | Read timeout for Open Library requests. |
 | `BOOKS_CACHE_TTL_SECONDS` | `300` | Cache entry lifetime in seconds. |
 | `BOOKS_CACHE_MAX_SIZE` | `500` | Maximum number of cached search entries. |
+| `BOOKS_CACHE_MANAGEMENT_ENABLED` | `false` | Enables the operator cache statistics and eviction endpoints. |
+| `BOOKS_CACHE_MANAGEMENT_TOKEN` | _(empty)_ | Shared token required in the `X-Cache-Admin-Token` header; when empty, the enabled endpoints fail closed. Use a long random value. |
 
 The cache is local to each application instance. It is not a shared or distributed cache. Sort is part of the cache key, so differently ordered searches do not reuse one another's cached response.
 
@@ -174,7 +190,7 @@ The API maps `title` to Open Library's title sort, `newest` to `new`, and `oldes
 
 ## Caching
 
-Search responses are cached using Caffeine. The cache key includes the query, filter type, filter value, page, page size, and sort. This keeps differently ordered searches and pages separate while allowing identical requests to reuse a cached result. Concurrent requests for the same uncached search share a single upstream load; a failed load is not cached and can be retried.
+Search responses are cached using Caffeine. The cache key includes the query, filter type, filter value, page, page size, and sort. This keeps differently ordered searches and pages separate while allowing identical requests to reuse a cached result. Concurrent requests for the same uncached search share a single upstream load; a failed load is not cached and can be retried. Caffeine statistics are recorded and can be inspected or cleared through the [cache management endpoints](#cache-management-endpoints) when management is enabled.
 
 ## Deployment
 
