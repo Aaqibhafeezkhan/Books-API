@@ -98,7 +98,7 @@ class GlobalExceptionHandlerTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
-            "", "   ", "0", "-5", "+5", "1.5", "soon", "86401", "9999999999999999999",
+            "", " ", "   ", "x", "ab", "0", "-5", "+5", "1.5", "soon", "86401", "9999999999999999999",
             "Wed, 21 Oct 2015 07:28:00 GMT", "Fri, 31 Dec 9999 23:59:59 GMT",
             "120\r\nX-Injected: true", "120\r\n", "\n120"
     })
