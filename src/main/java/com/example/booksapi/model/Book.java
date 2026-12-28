@@ -11,6 +11,7 @@ public class Book {
     private String publishYear;
     private List<String> subjects;
     private String isbn;
+    private List<String> isbns;
     private String coverUrl;
     private String description;
 }

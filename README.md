@@ -101,7 +101,8 @@ Search by subject or ISBN by setting `filterType` to `subject` or `isbn` and sup
 
 Provide `filterType` and `filterValue` together. The API rejects unsupported filter types, incomplete filter pairs, and values outside the documented length and pagination bounds.
 
-A successful response contains pagination metadata and a `books` array. Each book can include `key`, `title`, `authors`, `publishYear`, `subjects`, `isbn`, `coverUrl`.
+A successful response contains pagination metadata and a `books` array. Each book can include `key`, `title`, `authors`, `publishYear`, `subjects`, `isbn`, `isbns`, and `coverUrl`.
+Note that `isbn` contains the first available ISBN, while `isbns` contains the unique ISBN values.
 
 Example response shape:
 
@@ -115,6 +116,7 @@ Example response shape:
       "publishYear": "1965",
       "subjects": ["Science fiction"],
       "isbn": "9780441172719",
+      "isbns": ["9780441172719", "0441172717"],
       "coverUrl": "https://covers.openlibrary.org/b/id/…-L.jpg"
     }
   ],
