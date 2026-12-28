@@ -51,6 +51,18 @@ class BookControllerTest {
     }
 
     @Test
+    void rejectsAQueryCombinedWithAFieldFilterBeforeCallingTheService() throws Exception {
+        mockMvc.perform(get("/api/books/search")
+                        .param("query", "Dune")
+                        .param("filterType", "author")
+                        .param("filterValue", "Frank Herbert"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.fieldErrors.queryFilterExclusive")
+                        .value("Use either a free-text query or a field filter, not both"));
+    }
+
+    @Test
     void returnsStructuredValidationErrorsForMissingSearchInput() throws Exception {
         mockMvc.perform(get("/api/books/search"))
                 .andExpect(status().isBadRequest())
