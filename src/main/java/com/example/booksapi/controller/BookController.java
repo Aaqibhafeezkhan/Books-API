@@ -10,11 +10,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
-import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/api/books")
 public class BookController {
     private final OpenLibraryService openLibraryService;
     private final ObjectMapper objectMapper;
@@ -24,10 +22,22 @@ public class BookController {
         this.objectMapper = objectMapper;
     }
 
-    @GetMapping("/search")
+    @GetMapping("/api/books/search")
     public ResponseEntity<BookResponse> searchBooks(
             @Valid BookSearchRequest request,
             @RequestHeader(value = HttpHeaders.IF_NONE_MATCH, required = false) String ifNoneMatch) {
+        return executeSearch(request, ifNoneMatch);
+    }
+
+    @GetMapping("/api/v1/books/search")
+    public ResponseEntity<BookResponse> searchBooksV1(
+            @Valid BookSearchRequest request,
+            @RequestHeader(value = HttpHeaders.IF_NONE_MATCH, required = false) String ifNoneMatch) {
+        return executeSearch(request, ifNoneMatch);
+    }
+
+    private ResponseEntity<BookResponse> executeSearch(
+            BookSearchRequest request, String ifNoneMatch) {
         BookResponse response = openLibraryService.searchBooks(request);
         String etag = BookSearchEtag.create(request, response, objectMapper);
         if (BookSearchEtag.matchesIfNoneMatch(ifNoneMatch, etag)) {

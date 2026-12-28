@@ -41,6 +41,31 @@ class BookControllerTest {
     }
 
     @Test
+    void exposesTheVersionedSearchEndpointWithTheSameResponseContract() throws Exception {
+        BookResponse response = new BookResponse();
+        response.setBooks(List.of());
+        response.setPage(0);
+        response.setSize(10);
+        response.setTotalElements(0);
+        response.setTotalPages(0);
+        when(openLibraryService.searchBooks(any())).thenReturn(response);
+
+        mockMvc.perform(get("/api/v1/books/search").param("query", "dune"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.books").isArray())
+                .andExpect(jsonPath("$.page").value(0));
+    }
+
+    @Test
+    void validatesRequestsOnTheVersionedSearchEndpoint() throws Exception {
+        mockMvc.perform(get("/api/v1/books/search"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.path").value("/api/v1/books/search"))
+                .andExpect(jsonPath("$.fieldErrors").exists());
+    }
+
+    @Test
     void rejectsAPageAboveTheMaximum() throws Exception {
         mockMvc.perform(get("/api/books/search")
                         .param("query", "dune")

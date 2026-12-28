@@ -132,6 +132,7 @@ async function testPagingRetainsQueryAndSort() {
     app.elements.filterType.value = 'author';
     app.elements.sortType.value = 'newest';
     await app.elements.searchBtn.fire('click');
+    assert.equal(new URL(calls[0], 'https://books.example').pathname, '/api/v1/books/search');
     assert.equal(app.elements.pageStatus.textContent, 'Page 1 of 3');
     assert.equal(app.elements.previousPage.disabled, true);
     assert.equal(app.elements.nextPage.disabled, false);
@@ -139,6 +140,7 @@ async function testPagingRetainsQueryAndSort() {
     await app.elements.nextPage.fire('click');
     await new Promise(resolve => setImmediate(resolve));
     const second = new URL(calls[1], 'https://books.example');
+    assert.equal(second.pathname, '/api/v1/books/search');
     assert.equal(second.searchParams.get('page'), '1');
     assert.equal(second.searchParams.get('filterType'), 'author');
     assert.equal(second.searchParams.get('filterValue'), 'Dune');
