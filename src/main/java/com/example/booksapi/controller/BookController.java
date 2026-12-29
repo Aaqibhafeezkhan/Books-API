@@ -2,6 +2,8 @@ package com.example.booksapi.controller;
 
 import com.example.booksapi.model.BookResponse;
 import com.example.booksapi.model.BookSearchRequest;
+import com.example.booksapi.model.BookSuggestionRequest;
+import com.example.booksapi.model.BookSuggestionResponse;
 import com.example.booksapi.service.OpenLibraryService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.validation.Valid;
@@ -34,6 +36,11 @@ public class BookController {
             @Valid BookSearchRequest request,
             @RequestHeader(value = HttpHeaders.IF_NONE_MATCH, required = false) String ifNoneMatch) {
         return executeSearch(request, ifNoneMatch);
+    }
+
+    @GetMapping("/api/v1/books/suggestions")
+    public BookSuggestionResponse suggestBooks(@Valid BookSuggestionRequest request) {
+        return openLibraryService.suggestBooks(request);
     }
 
     private ResponseEntity<BookResponse> executeSearch(

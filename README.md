@@ -145,6 +145,31 @@ curl -i -H 'If-None-Match: "<etag>"' "http://localhost:8080/api/v1/books/search?
 
 When the validator matches, the API returns `304 Not Modified` with the current `ETag` header and no body. Matching follows RFC 9110 weak comparison: the `W/` prefix is ignored, a comma-separated list matches when any tag matches, and `*` matches the current representation. An absent, stale, or malformed validator gets the normal `200 OK` response with a fresh `ETag`. Validation and upstream error responses do not include an `ETag`.
 
+### Suggest books
+
+`GET /api/v1/books/suggestions`
+
+A short list of titles and authors for a search box, without paging:
+
+```bash
+curl "http://localhost:8080/api/v1/books/suggestions?query=dun&limit=3"
+```
+
+| Parameter | Default | Description |
+| --- | --- | --- |
+| `query` | — | Required. 2 to 100 characters, not counting spaces around it. |
+| `limit` | `5` | Largest number of suggestions. Valid range: 1–10. |
+
+```json
+{
+  "suggestions": [
+    { "title": "Dune", "authors": ["Frank Herbert"] }
+  ]
+}
+```
+
+Results without a title and repeats are left out, so there can be fewer suggestions than `limit`. Suggestions use the same Open Library timeouts, retries and error responses as the search. They are not cached.
+
 ### API documentation
 
 When the application is running locally:
