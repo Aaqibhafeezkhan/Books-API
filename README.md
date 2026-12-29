@@ -197,6 +197,9 @@ The following environment variables can be used to tune the application. Default
 | `PORT` | `8080` | HTTP server port. |
 | `OPENLIBRARY_CONNECT_TIMEOUT_MS` | `3000` | Connect timeout for Open Library requests. |
 | `OPENLIBRARY_READ_TIMEOUT_MS` | `5000` | Read timeout for Open Library requests. |
+| `OPENLIBRARY_RETRY_MAX_ATTEMPTS` | `3` | Total attempts for transient upstream 429/503 responses. |
+| `OPENLIBRARY_RETRY_MAX_WAIT_MS` | `5000` | Longest single wait between retries; `Retry-After` is honored up to this cap. |
+| `OPENLIBRARY_RETRY_TOTAL_BUDGET_MS` | `10000` | Total waiting budget across all retries of one request. |
 | `BOOKS_CACHE_TTL_SECONDS` | `300` | Cache entry lifetime in seconds. |
 | `BOOKS_CACHE_MAX_SIZE` | `500` | Maximum number of cached search entries. |
 | `BOOKS_CACHE_MANAGEMENT_ENABLED` | `false` | Enables the operator cache statistics and eviction endpoints. |
