@@ -4,11 +4,21 @@ import com.example.booksapi.model.Book;
 import com.example.booksapi.model.BookResponse;
 import com.example.booksapi.model.BookSearchRequest;
 import com.fasterxml.jackson.databind.JsonNode;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.annotation.Cacheable;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
 
+import java.time.Clock;
+import java.time.Duration;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.StreamSupport;
@@ -19,9 +29,39 @@ public class OpenLibraryService {
     private static final String SEARCH_FIELDS =
             "key,title,author_name,first_publish_year,subject,isbn,cover_i";
     private final RestTemplate restTemplate;
+    private final int maxAttempts;
+    private final Duration maxRetryWait;
+    private final Duration totalRetryBudget;
+    private final Clock clock;
+    private final Sleeper sleeper;
+
+    @FunctionalInterface
+    interface Sleeper {
+        void sleep(Duration duration) throws InterruptedException;
+    }
 
     public OpenLibraryService(RestTemplate restTemplate) {
+        this(restTemplate, 3, Duration.ofSeconds(5), Duration.ofSeconds(10),
+                Clock.systemUTC(), d -> Thread.sleep(d.toMillis()));
+    }
+
+    @Autowired
+    public OpenLibraryService(RestTemplate restTemplate,
+                              @Value("${openlibrary.retry.max-attempts:3}") int maxAttempts,
+                              @Value("${openlibrary.retry.max-wait-ms:5000}") long maxWaitMs,
+                              @Value("${openlibrary.retry.total-budget-ms:10000}") long totalBudgetMs) {
+        this(restTemplate, maxAttempts, Duration.ofMillis(maxWaitMs), Duration.ofMillis(totalBudgetMs),
+                Clock.systemUTC(), d -> Thread.sleep(d.toMillis()));
+    }
+
+    OpenLibraryService(RestTemplate restTemplate, int maxAttempts, Duration maxRetryWait,
+                       Duration totalRetryBudget, Clock clock, Sleeper sleeper) {
         this.restTemplate = restTemplate;
+        this.maxAttempts = Math.max(1, maxAttempts);
+        this.maxRetryWait = maxRetryWait.isNegative() ? Duration.ZERO : maxRetryWait;
+        this.totalRetryBudget = totalRetryBudget.isNegative() ? Duration.ZERO : totalRetryBudget;
+        this.clock = clock;
+        this.sleeper = sleeper;
     }
 
     @Cacheable(
@@ -30,8 +70,62 @@ public class OpenLibraryService {
             key = "new org.springframework.cache.interceptor.SimpleKey(#request.query, #request.filterType, #request.filterValue, #request.page, #request.size, #request.sort)")
     public BookResponse searchBooks(BookSearchRequest request) {
         String url = buildSearchUrl(request);
-        JsonNode response = restTemplate.getForObject(url, JsonNode.class);
+        JsonNode response = getWithRetry(url);
         return mapToBookResponse(response, request.getPage(), request.getSize());
+    }
+
+    // Retries only transient 429/503 responses, honoring Retry-After within a
+    // per-wait cap and a strict total budget. Failures are never cached: the
+    // exception propagates out of the @Cacheable method.
+    private JsonNode getWithRetry(String url) {
+        Duration waited = Duration.ZERO;
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return restTemplate.getForObject(url, JsonNode.class);
+            } catch (HttpStatusCodeException e) {
+                boolean transientStatus = e.getStatusCode() == HttpStatus.TOO_MANY_REQUESTS
+                        || e.getStatusCode() == HttpStatus.SERVICE_UNAVAILABLE;
+                if (!transientStatus || attempt >= maxAttempts) {
+                    throw e;
+                }
+                Duration wait = retryAfter(e.getResponseHeaders());
+                if (wait.compareTo(maxRetryWait) > 0) {
+                    wait = maxRetryWait;
+                }
+                if (waited.plus(wait).compareTo(totalRetryBudget) > 0) {
+                    throw e;
+                }
+                try {
+                    sleeper.sleep(wait);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw e;
+                }
+                waited = waited.plus(wait);
+            }
+        }
+    }
+
+    // Retry-After as delta-seconds or HTTP-date; missing, invalid or past
+    // values mean retrying without a wait.
+    private Duration retryAfter(HttpHeaders headers) {
+        String value = headers == null ? null : headers.getFirst(HttpHeaders.RETRY_AFTER);
+        if (value == null || value.isBlank()) {
+            return Duration.ZERO;
+        }
+        value = value.trim();
+        try {
+            long seconds = Long.parseLong(value);
+            return seconds <= 0 ? Duration.ZERO : Duration.ofSeconds(seconds);
+        } catch (NumberFormatException notDeltaSeconds) {
+            try {
+                ZonedDateTime retryAt = ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME);
+                Duration wait = Duration.between(clock.instant(), retryAt.toInstant());
+                return wait.isNegative() ? Duration.ZERO : wait;
+            } catch (DateTimeParseException invalid) {
+                return Duration.ZERO;
+            }
+        }
     }
 
     private String buildSearchUrl(BookSearchRequest request) {
