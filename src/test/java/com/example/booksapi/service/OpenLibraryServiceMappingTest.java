@@ -5,6 +5,9 @@ import com.example.booksapi.model.BookSearchRequest;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -13,6 +16,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -26,9 +30,29 @@ class OpenLibraryServiceMappingTest {
     private final OpenLibraryService service = new OpenLibraryService(restTemplate);
     private final ObjectMapper objectMapper = new ObjectMapper();
 
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {
+            "null", "[]", "\"invalid\"",
+            "{\"numFound\":0}", "{\"numFound\":0,\"docs\":null}",
+            "{\"numFound\":0,\"docs\":{}}", "{\"numFound\":0,\"docs\":\"invalid\"}",
+            "{\"docs\":[]}", "{\"docs\":[],\"numFound\":null}",
+            "{\"docs\":[],\"numFound\":-1}", "{\"docs\":[],\"numFound\":1.5}",
+            "{\"docs\":[],\"numFound\":\"invalid\"}", "{\"docs\":[],\"numFound\":\"1\"}",
+            "{\"docs\":[],\"numFound\":true}", "{\"docs\":[],\"numFound\":9223372036854775808}"
+    })
+    void rejectsMalformedSearchEnvelopes(String json) throws Exception {
+        JsonNode payload = json == null ? null : objectMapper.readTree(json);
+        when(restTemplate.getForObject(anyString(), eq(JsonNode.class))).thenReturn(payload);
+        BookSearchRequest request = new BookSearchRequest();
+        request.setQuery("dune");
+
+        assertThrows(OpenLibraryService.InvalidSearchResponseException.class, () -> service.searchBooks(request));
+    }
+
     @Test
     void requestsEveryFieldConsumedByTheResponseMapper() {
-        JsonNode payload = objectMapper.createObjectNode().putArray("docs");
+        JsonNode payload = objectMapper.createObjectNode().put("numFound", 0).set("docs", objectMapper.createArrayNode());
         when(restTemplate.getForObject(anyString(), eq(JsonNode.class))).thenReturn(payload);
         BookSearchRequest general = new BookSearchRequest();
         general.setQuery("dune");

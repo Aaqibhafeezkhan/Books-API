@@ -1,6 +1,7 @@
 package com.example.booksapi.config;
 
 import com.example.booksapi.model.ApiErrorResponse;
+import com.example.booksapi.service.OpenLibraryService.InvalidSearchResponseException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import org.springframework.http.HttpHeaders;
@@ -58,6 +59,11 @@ public class GlobalExceptionHandler {
         if (ex.getStatusCode().value() == HttpStatus.TOO_MANY_REQUESTS.value()) {
             return buildRateLimited(ex.getResponseHeaders(), request.getRequestURI());
         }
+        return handleInvalidSearchResponse(request);
+    }
+
+    @ExceptionHandler(InvalidSearchResponseException.class)
+    public ResponseEntity<ApiErrorResponse> handleInvalidSearchResponse(HttpServletRequest request) {
         return build(HttpStatus.BAD_GATEWAY, "UPSTREAM_HTTP_ERROR",
                 "The book service returned an unexpected response", request.getRequestURI(), Map.of());
     }
