@@ -16,7 +16,7 @@ import java.util.List;
  * Builds strong ETags for book search responses and evaluates {@code If-None-Match}.
  *
  * <p>The tag is a SHA-256 digest over the request fields that shape the query
- * (query, filter type, filter value, sort, page, size) and the serialized mapped
+ * (query, filter type, filter value, sort, cover size, page, size) and the serialized mapped
  * response, so any change to those inputs or to the returned books produces a
  * different validator.
  */
@@ -36,6 +36,7 @@ final class BookSearchEtag {
         update(digest, request.getFilterType());
         update(digest, request.getFilterValue());
         update(digest, request.getSort());
+        update(digest, request.getCoverSize());
         update(digest, Integer.toString(request.getPage()));
         update(digest, Integer.toString(request.getSize()));
         try {

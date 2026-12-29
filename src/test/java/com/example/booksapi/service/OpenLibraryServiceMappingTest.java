@@ -72,6 +72,30 @@ class OpenLibraryServiceMappingTest {
     }
 
     @Test
+    void appliesTheSelectedCoverSizeToEveryBook() throws Exception {
+        JsonNode payload = objectMapper.readTree("""
+                {"numFound":3,"docs":[{"key":"/works/OL1W","title":"Dune","cover_i":123},
+                {"key":"/works/OL2W","title":"Dune Messiah","cover_i":456},
+                {"key":"/works/OL3W","title":"Children of Dune"}]}
+                """);
+        when(restTemplate.getForObject(anyString(), eq(JsonNode.class))).thenReturn(payload);
+
+        for (String[] sizeAndSuffix : new String[][]{{"small", "S"}, {"medium", "M"}, {"large", "L"}}) {
+            BookSearchRequest request = new BookSearchRequest();
+            request.setQuery("dune");
+            request.setCoverSize(sizeAndSuffix[0]);
+
+            BookResponse response = service.searchBooks(request);
+
+            assertEquals("https://covers.openlibrary.org/b/id/123-" + sizeAndSuffix[1] + ".jpg",
+                    response.getBooks().get(0).getCoverUrl(), sizeAndSuffix[0]);
+            assertEquals("https://covers.openlibrary.org/b/id/456-" + sizeAndSuffix[1] + ".jpg",
+                    response.getBooks().get(1).getCoverUrl(), sizeAndSuffix[0]);
+            assertNull(response.getBooks().get(2).getCoverUrl(), "missing cover_i stays null");
+        }
+    }
+
+    @Test
     void convertsTheMaximumPageToOneBasedUpstreamPage() throws Exception {
         JsonNode payload = objectMapper.readTree("{\"numFound\":0,\"docs\":[]}");
         when(restTemplate.getForObject(anyString(), eq(JsonNode.class))).thenReturn(payload);
