@@ -3,6 +3,9 @@ package com.example.booksapi.service;
 import com.example.booksapi.model.Book;
 import com.example.booksapi.model.BookResponse;
 import com.example.booksapi.model.BookSearchRequest;
+import com.example.booksapi.model.BookSuggestion;
+import com.example.booksapi.model.BookSuggestionRequest;
+import com.example.booksapi.model.BookSuggestionResponse;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -31,6 +34,9 @@ public class OpenLibraryService {
     private static final String OPEN_LIBRARY_API_URL = "https://openlibrary.org/search.json";
     private static final String SEARCH_FIELDS =
             "key,title,author_name,first_publish_year,subject,isbn,cover_i";
+    // The query is a URI variable, so that "&" and "{" in it stay part of the text.
+    private static final String SUGGESTIONS_URL =
+            OPEN_LIBRARY_API_URL + "?limit={limit}&fields=title,author_name&q={query}";
     private final RestTemplate restTemplate;
     private final int maxAttempts;
     private final Duration maxRetryWait;
@@ -77,14 +83,30 @@ public class OpenLibraryService {
         return mapToBookResponse(response, request.getPage(), request.getSize(), request.getCoverSize());
     }
 
+    public BookSuggestionResponse suggestBooks(BookSuggestionRequest request) {
+        JsonNode response = getWithRetry(SUGGESTIONS_URL, request.getLimit(), request.getQuery());
+        List<BookSuggestion> suggestions = mapToBookResponse(response, 0, request.getLimit(), null).getBooks().stream()
+                .map(book -> new BookSuggestion(normalizeSpaces(book.getTitle()),
+                        book.getAuthors().stream().map(OpenLibraryService::normalizeSpaces).distinct().toList()))
+                .filter(suggestion -> !suggestion.title().isEmpty())
+                .distinct()
+                .limit(request.getLimit())
+                .toList();
+        return new BookSuggestionResponse(suggestions);
+    }
+
+    private static String normalizeSpaces(String text) {
+        return text.strip().replaceAll("\\s+", " ");
+    }
+
     // Retries only transient 429/503 responses, honoring Retry-After within a
     // per-wait cap and a strict total budget. Failures are never cached: the
     // exception propagates out of the @Cacheable method.
-    private JsonNode getWithRetry(String url) {
+    private JsonNode getWithRetry(String url, Object... uriVariables) {
         Duration waited = Duration.ZERO;
         for (int attempt = 1; ; attempt++) {
             try {
-                return restTemplate.getForObject(url, JsonNode.class);
+                return restTemplate.getForObject(url, JsonNode.class, uriVariables);
             } catch (HttpStatusCodeException e) {
                 boolean transientStatus = e.getStatusCode() == HttpStatus.TOO_MANY_REQUESTS
                         || e.getStatusCode() == HttpStatus.SERVICE_UNAVAILABLE;
