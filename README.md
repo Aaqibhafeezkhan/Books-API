@@ -101,6 +101,7 @@ Search by subject or ISBN by setting `filterType` to `subject` or `isbn` and sup
 | `page` | `0` | Zero-based page index. Valid range: 0 to 1000. |
 | `size` | `10` | Number of results per page. Valid range: 1–100. |
 | `sort` | `relevance` | Result order: `relevance`, `title`, `newest`, or `oldest`. |
+| `coverSize` | `large` | Cover image size in `coverUrl`: `small`, `medium`, or `large`. |
 
 Provide `filterType` and `filterValue` together. The API rejects unsupported filter types, incomplete filter pairs, and values outside the documented length and pagination bounds.
 
@@ -134,7 +135,7 @@ The returned books and totals depend on the current upstream Open Library result
 
 #### Conditional requests
 
-Successful search responses include a strong `ETag` header. The tag is derived from the search parameters (`query`, `filterType`, `filterValue`, `sort`, `page`, `size`) and the mapped response content, so a different query, page, filter, sort order, or result set produces a different tag.
+Successful search responses include a strong `ETag` header. The tag is derived from the search parameters (`query`, `filterType`, `filterValue`, `sort`, `coverSize`, `page`, `size`) and the mapped response content, so a different query, page, filter, sort order, or result set produces a different tag.
 
 Send the tag back in an `If-None-Match` header to skip downloading an unchanged body:
 
@@ -210,7 +211,7 @@ The API maps `title` to Open Library's title sort, `newest` to `new`, and `oldes
 
 ## Caching
 
-Search responses are cached using Caffeine. The cache key includes the query, filter type, filter value, page, page size, and sort. This keeps differently ordered searches and pages separate while allowing identical requests to reuse a cached result. Concurrent requests for the same uncached search share a single upstream load; a failed load is not cached and can be retried. Caffeine statistics are recorded and can be inspected or cleared through the [cache management endpoints](#cache-management-endpoints) when management is enabled.
+Search responses are cached using Caffeine. The cache key includes the query, filter type, filter value, page, page size, sort, and cover size. This keeps differently ordered searches and pages separate while allowing identical requests to reuse a cached result. Concurrent requests for the same uncached search share a single upstream load; a failed load is not cached and can be retried. Caffeine statistics are recorded and can be inspected or cleared through the [cache management endpoints](#cache-management-endpoints) when management is enabled.
 
 ## Deployment
 

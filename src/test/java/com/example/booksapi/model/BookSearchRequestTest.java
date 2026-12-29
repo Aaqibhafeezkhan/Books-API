@@ -53,6 +53,26 @@ class BookSearchRequestTest {
     }
 
     @Test
+    void largeIsTheDefaultCoverSizeAndOnlyDocumentedSizesAreAccepted() {
+        BookSearchRequest request = new BookSearchRequest();
+        request.setQuery("dune");
+        assertEquals("large", request.getCoverSize());
+        assertTrue(validator.validate(request).isEmpty());
+
+        for (String coverSize : new String[]{"small", "medium", "large"}) {
+            request.setCoverSize(coverSize);
+            assertTrue(validator.validate(request).isEmpty(), "Expected valid coverSize: " + coverSize);
+        }
+
+        for (String coverSize : new String[]{"S", "extra-large", "../large", ""}) {
+            request.setCoverSize(coverSize);
+            assertTrue(validator.validate(request).stream()
+                            .anyMatch(violation -> violation.getPropertyPath().toString().equals("coverSize")),
+                    "Expected coverSize violation for: " + coverSize);
+        }
+    }
+
+    @Test
     void acceptsNonBlankGeneralQueries() {
         BookSearchRequest request = new BookSearchRequest();
         request.setQuery("  dune  ");

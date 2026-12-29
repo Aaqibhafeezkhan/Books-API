@@ -70,11 +70,11 @@ public class OpenLibraryService {
     @Cacheable(
             cacheNames = "bookSearches",
             sync = true,
-            key = "new org.springframework.cache.interceptor.SimpleKey(#request.query, #request.filterType, #request.filterValue, #request.page, #request.size, #request.sort)")
+            key = "new org.springframework.cache.interceptor.SimpleKey(#request.query, #request.filterType, #request.filterValue, #request.page, #request.size, #request.sort, #request.coverSize)")
     public BookResponse searchBooks(BookSearchRequest request) {
         String url = buildSearchUrl(request);
         JsonNode response = getWithRetry(url);
-        return mapToBookResponse(response, request.getPage(), request.getSize());
+        return mapToBookResponse(response, request.getPage(), request.getSize(), request.getCoverSize());
     }
 
     // Retries only transient 429/503 responses, honoring Retry-After within a
@@ -156,7 +156,14 @@ public class OpenLibraryService {
         return builder.build().toUriString();
     }
 
-    private BookResponse mapToBookResponse(JsonNode response, int page, int size) {
+    private BookResponse mapToBookResponse(JsonNode response, int page, int size, String coverSize) {
+        // Only the validated size names reach here; map to Open Library's suffix
+        // instead of interpolating the caller's value into the URL.
+        String coverSuffix = switch (coverSize == null ? "large" : coverSize) {
+            case "small" -> "S";
+            case "medium" -> "M";
+            default -> "L";
+        };
         if (response == null || !response.isObject()) {
             throw new InvalidSearchResponseException();
         }
@@ -196,7 +203,7 @@ public class OpenLibraryService {
             book.setIsbns(isbnValues);
             book.setIsbn(isbnValues.stream().findFirst().orElse(null));
             if (doc.hasNonNull("cover_i")) {
-                book.setCoverUrl("https://covers.openlibrary.org/b/id/" + doc.get("cover_i").asText() + "-L.jpg");
+                book.setCoverUrl("https://covers.openlibrary.org/b/id/" + doc.get("cover_i").asText() + "-" + coverSuffix + ".jpg");
             }
             books.add(book);
         }
