@@ -25,6 +25,9 @@ import java.util.stream.StreamSupport;
 
 @Service
 public class OpenLibraryService {
+    public static final class InvalidSearchResponseException extends RuntimeException {
+    }
+
     private static final String OPEN_LIBRARY_API_URL = "https://openlibrary.org/search.json";
     private static final String SEARCH_FIELDS =
             "key,title,author_name,first_publish_year,subject,isbn,cover_i";
@@ -154,44 +157,50 @@ public class OpenLibraryService {
     }
 
     private BookResponse mapToBookResponse(JsonNode response, int page, int size) {
+        if (response == null || !response.isObject()) {
+            throw new InvalidSearchResponseException();
+        }
+        JsonNode docs = response.path("docs");
+        JsonNode count = response.path("numFound");
+        if (!docs.isArray() || !count.isIntegralNumber() || !count.canConvertToLong() || count.longValue() < 0) {
+            throw new InvalidSearchResponseException();
+        }
+
         BookResponse result = new BookResponse();
         List<Book> books = new ArrayList<>();
-        JsonNode docs = response == null ? null : response.get("docs");
-        if (docs != null && docs.isArray()) {
-            for (JsonNode doc : docs) {
-                Book book = new Book();
-                book.setKey(doc.path("key").asText());
-                book.setTitle(doc.path("title").asText());
-                List<String> authors = new ArrayList<>();
-                if (doc.path("author_name").isArray()) {
-                    doc.path("author_name").forEach(value -> {
-                        if (value.isTextual() && !value.asText().isBlank()) authors.add(value.asText());
-                    });
-                }
-                book.setAuthors(authors);
-                if (doc.hasNonNull("first_publish_year")) book.setPublishYear(doc.get("first_publish_year").asText());
-                List<String> subjects = new ArrayList<>();
-                if (doc.path("subject").isArray()) {
-                    doc.path("subject").forEach(value -> {
-                        if (value.isTextual() && !value.asText().isBlank()) subjects.add(value.asText());
-                    });
-                }
-                book.setSubjects(subjects);
-                List<String> isbnValues = StreamSupport.stream(doc.path("isbn").spliterator(), false)
-                        .filter(JsonNode::isTextual)
-                        .map(JsonNode::asText)
-                        .filter(isbn -> !isbn.isBlank())
-                        .distinct()
-                        .toList();
-                book.setIsbns(isbnValues);
-                book.setIsbn(isbnValues.stream().findFirst().orElse(null));
-                if (doc.hasNonNull("cover_i")) {
-                    book.setCoverUrl("https://covers.openlibrary.org/b/id/" + doc.get("cover_i").asText() + "-L.jpg");
-                }
-                books.add(book);
+        for (JsonNode doc : docs) {
+            Book book = new Book();
+            book.setKey(doc.path("key").asText());
+            book.setTitle(doc.path("title").asText());
+            List<String> authors = new ArrayList<>();
+            if (doc.path("author_name").isArray()) {
+                doc.path("author_name").forEach(value -> {
+                    if (value.isTextual() && !value.asText().isBlank()) authors.add(value.asText());
+                });
             }
+            book.setAuthors(authors);
+            if (doc.hasNonNull("first_publish_year")) book.setPublishYear(doc.get("first_publish_year").asText());
+            List<String> subjects = new ArrayList<>();
+            if (doc.path("subject").isArray()) {
+                doc.path("subject").forEach(value -> {
+                    if (value.isTextual() && !value.asText().isBlank()) subjects.add(value.asText());
+                });
+            }
+            book.setSubjects(subjects);
+            List<String> isbnValues = StreamSupport.stream(doc.path("isbn").spliterator(), false)
+                    .filter(JsonNode::isTextual)
+                    .map(JsonNode::asText)
+                    .filter(isbn -> !isbn.isBlank())
+                    .distinct()
+                    .toList();
+            book.setIsbns(isbnValues);
+            book.setIsbn(isbnValues.stream().findFirst().orElse(null));
+            if (doc.hasNonNull("cover_i")) {
+                book.setCoverUrl("https://covers.openlibrary.org/b/id/" + doc.get("cover_i").asText() + "-L.jpg");
+            }
+            books.add(book);
         }
-        long total = response == null ? 0 : response.path("numFound").asLong();
+        long total = count.longValue();
         result.setBooks(books);
         result.setPage(page);
         result.setSize(size);

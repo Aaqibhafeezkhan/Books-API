@@ -4,6 +4,14 @@ import com.example.booksapi.config.GlobalExceptionHandler;
 import com.example.booksapi.model.BookResponse;
 import com.example.booksapi.model.BookSearchRequest;
 import com.example.booksapi.service.OpenLibraryService;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.hamcrest.Matchers;
+import org.springframework.web.client.RestTemplate;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -24,6 +32,25 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class BookControllerTest {
     @Autowired private MockMvc mockMvc;
     @MockBean private OpenLibraryService openLibraryService;
+
+    @Test
+    void malformedUpstreamEnvelopeReturnsSafeBadGatewayResponse() throws Exception {
+        RestTemplate upstream = mock(RestTemplate.class);
+        JsonNode payload = new ObjectMapper().readTree("{\"numFound\":0,\"docs\":\"private upstream body\"}");
+        when(upstream.getForObject(anyString(), eq(JsonNode.class))).thenReturn(payload);
+        OpenLibraryService service = new OpenLibraryService(upstream);
+        when(openLibraryService.searchBooks(any())).thenAnswer(call -> service.searchBooks(call.getArgument(0)));
+
+        mockMvc.perform(get("/api/books/search").param("query", "dune"))
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.status").value(502))
+                .andExpect(jsonPath("$.errorCode").value("UPSTREAM_HTTP_ERROR"))
+                .andExpect(jsonPath("$.message").value("The book service returned an unexpected response"))
+                .andExpect(jsonPath("$.path").value("/api/books/search"))
+                .andExpect(jsonPath("$.timestamp").isString())
+                .andExpect(jsonPath("$.fieldErrors").isEmpty())
+                .andExpect(content().string(Matchers.not(Matchers.containsString("private upstream body"))));
+    }
 
     @Test
     void returnsSearchResults() throws Exception {
