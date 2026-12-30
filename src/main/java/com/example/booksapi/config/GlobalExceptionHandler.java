@@ -4,6 +4,9 @@ import com.example.booksapi.model.ApiErrorResponse;
 import com.example.booksapi.service.OpenLibraryService.InvalidSearchResponseException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -24,6 +27,7 @@ import java.util.regex.Pattern;
 
 @ControllerAdvice
 public class GlobalExceptionHandler {
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
     private static final Pattern DELAY_SECONDS = Pattern.compile("[0-9]{1,9}");
     private static final long MAX_RETRY_AFTER_SECONDS = Duration.ofDays(1).toSeconds();
 
@@ -34,7 +38,7 @@ public class GlobalExceptionHandler {
             fields.putIfAbsent(error.getField(), error.getDefaultMessage());
         }
         return build(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "Request validation failed",
-                request.getRequestURI(), fields);
+                request, fields);
     }
 
     @ExceptionHandler(ConstraintViolationException.class)
@@ -43,21 +47,21 @@ public class GlobalExceptionHandler {
         Map<String, String> fields = new LinkedHashMap<>();
         ex.getConstraintViolations().forEach(v -> fields.putIfAbsent(v.getPropertyPath().toString(), v.getMessage()));
         return build(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "Request validation failed",
-                request.getRequestURI(), fields);
+                request, fields);
     }
 
     @ExceptionHandler(ResourceAccessException.class)
     public ResponseEntity<ApiErrorResponse> handleResourceAccessException(
             ResourceAccessException ex, HttpServletRequest request) {
         return build(HttpStatus.SERVICE_UNAVAILABLE, "UPSTREAM_UNAVAILABLE",
-                "The book service is temporarily unavailable", request.getRequestURI(), Map.of());
+                "The book service is temporarily unavailable", request, Map.of());
     }
 
     @ExceptionHandler(HttpStatusCodeException.class)
     public ResponseEntity<ApiErrorResponse> handleUpstreamHttpError(
             HttpStatusCodeException ex, HttpServletRequest request) {
         if (ex.getStatusCode().value() == HttpStatus.TOO_MANY_REQUESTS.value()) {
-            return buildRateLimited(ex.getResponseHeaders(), request.getRequestURI());
+            return buildRateLimited(ex.getResponseHeaders(), request);
         }
         return handleInvalidSearchResponse(request);
     }
@@ -65,19 +69,20 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(InvalidSearchResponseException.class)
     public ResponseEntity<ApiErrorResponse> handleInvalidSearchResponse(HttpServletRequest request) {
         return build(HttpStatus.BAD_GATEWAY, "UPSTREAM_HTTP_ERROR",
-                "The book service returned an unexpected response", request.getRequestURI(), Map.of());
+                "The book service returned an unexpected response", request, Map.of());
     }
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiErrorResponse> handleGeneralException(Exception ex, HttpServletRequest request) {
         return build(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR",
-                "An unexpected error occurred", request.getRequestURI(), Map.of());
+                "An unexpected error occurred", request, Map.of());
     }
 
-    private ResponseEntity<ApiErrorResponse> buildRateLimited(HttpHeaders upstreamHeaders, String path) {
+    private ResponseEntity<ApiErrorResponse> buildRateLimited(HttpHeaders upstreamHeaders, HttpServletRequest request) {
         ResponseEntity<ApiErrorResponse> response = build(HttpStatus.TOO_MANY_REQUESTS, "UPSTREAM_RATE_LIMITED",
-                "The book service is receiving too many requests, please try again later", path, Map.of());
+                "The book service is receiving too many requests, please try again later", request, Map.of());
         HttpHeaders headers = new HttpHeaders();
+        headers.putAll(response.getHeaders());
         retryAfterSeconds(upstreamHeaders)
                 .ifPresent(seconds -> headers.set(HttpHeaders.RETRY_AFTER, Long.toString(seconds)));
         return ResponseEntity.status(response.getStatusCode()).headers(headers).body(response.getBody());
@@ -117,8 +122,22 @@ public class GlobalExceptionHandler {
     }
 
     private ResponseEntity<ApiErrorResponse> build(
-            HttpStatus status, String code, String message, String path, Map<String, String> fields) {
-        return ResponseEntity.status(status).body(
-                new ApiErrorResponse(Instant.now(), status.value(), code, message, path, fields));
+            HttpStatus status, String code, String message, HttpServletRequest request, Map<String, String> fields) {
+        String requestId = RequestCorrelationFilter.resolveFromRequest(request);
+        String path = request != null ? request.getRequestURI() : "";
+        String previousMdc = MDC.get(RequestCorrelationFilter.MDC_KEY);
+        MDC.put(RequestCorrelationFilter.MDC_KEY, requestId);
+        try {
+            log.warn("API error response status={} code={} path={} requestId={}", status.value(), code, path, requestId);
+        } finally {
+            if (previousMdc == null) {
+                MDC.remove(RequestCorrelationFilter.MDC_KEY);
+            } else {
+                MDC.put(RequestCorrelationFilter.MDC_KEY, previousMdc);
+            }
+        }
+        return ResponseEntity.status(status)
+                .header(RequestCorrelationFilter.REQUEST_ID_HEADER, requestId)
+                .body(new ApiErrorResponse(Instant.now(), status.value(), code, message, path, fields, requestId));
     }
 }
