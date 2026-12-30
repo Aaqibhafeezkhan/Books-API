@@ -179,21 +179,31 @@ When the application is running locally:
 
 ### Error handling
 
-Upstream connectivity failures return HTTP 503. Upstream rate limiting returns HTTP 429. Other unexpected upstream HTTP responses return HTTP 502. Unhandled server errors return HTTP 500. These responses use the following shape:
+Upstream connectivity failures return HTTP 503. Upstream rate limiting returns HTTP 429. Other unexpected upstream HTTP responses return HTTP 502. Unhandled server errors return HTTP 500. Invalid request parameters return HTTP 400 with errorCode `VALIDATION_ERROR` and a `fieldErrors` object keyed by request field.
+
+Standardized error responses use this shape:
 
 ```json
 {
-  "timestamp": "2026-01-01T12:00:00",
+  "timestamp": "2026-01-01T12:00:00Z",
+  "status": 503,
+  "errorCode": "UPSTREAM_UNAVAILABLE",
   "message": "The book service is temporarily unavailable",
-  "status": 503
+  "path": "/api/v1/books/search",
+  "fieldErrors": {},
+  "requestId": "9e5b6f0c-84bd-4f95-9d58-89ec5d8d9780"
 }
 ```
 
 When Open Library responds with HTTP 429, the API returns HTTP 429 with errorCode `UPSTREAM_RATE_LIMITED`. A `Retry-After` header in seconds is included only when Open Library provides a delay greater than zero and no longer than 24 hours, either as delta-seconds or as an HTTP-date. Otherwise the header is omitted. The API does not retry automatically.
 
-Invalid request parameters return HTTP 400 with errorCode VALIDATION_ERROR and a fieldErrors object keyed by request field.
+The response includes a stable errorCode, request path, ISO-8601 timestamp, and request correlation ID. Internal exception messages and upstream response bodies are not exposed.
 
-The response also includes a stable errorCode, request path, and ISO-8601 timestamp. Internal exception messages and upstream response bodies are not exposed.
+#### Request correlation
+
+Every incoming request receives an `X-Request-Id`. A supplied value is trimmed and preserved only when it contains ASCII letters, digits, dots, underscores, or hyphens and is no longer than 64 characters. A missing or invalid value is replaced with a generated UUID.
+
+The resolved ID is returned in the `X-Request-Id` response header for both successful and error responses. Standardized error responses also include the same value in the `requestId` JSON field. The filter places the ID in the SLF4J Mapped Diagnostic Context (MDC) under `requestId` while the request is processed, allowing application logs to be correlated with the response. The MDC entry is removed when the filter chain completes. Successful response bodies are unchanged; correlation is exposed through the response header.
 
 ### Health endpoints
 
