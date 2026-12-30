@@ -26,6 +26,8 @@ import java.time.format.DateTimeFormatter;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -147,6 +149,39 @@ class GlobalExceptionHandlerTest {
         assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
         assertEquals("VALIDATION_ERROR", response.getBody().errorCode());
         assertEquals("must not be blank", response.getBody().fieldErrors().get("query"));
+    }
+
+    @Test
+    void generatesRequestIdWhenHeaderMissing() {
+        ResponseEntity<ApiErrorResponse> response = handler.handleGeneralException(new RuntimeException("boom"), request());
+        String requestId = response.getBody().requestId();
+        assertNotNull(requestId);
+        assertFalse(requestId.isBlank());
+        assertEquals(requestId, response.getHeaders().getFirst(RequestCorrelationFilter.REQUEST_ID_HEADER));
+    }
+
+    @Test
+    void preservesValidIncomingRequestId() {
+        MockHttpServletRequest request = request();
+        request.addHeader(RequestCorrelationFilter.REQUEST_ID_HEADER, "req-abc_123.45");
+        ResponseEntity<ApiErrorResponse> response = handler.handleGeneralException(new RuntimeException("boom"), request);
+        assertEquals("req-abc_123.45", response.getBody().requestId());
+        assertEquals("req-abc_123.45", response.getHeaders().getFirst(RequestCorrelationFilter.REQUEST_ID_HEADER));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "", "   ", "bad\r\nid", "has spaces", "invalid/slash",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    })
+    void replacesMalformedOrOversizedIncomingRequestId(String badId) {
+        MockHttpServletRequest request = request();
+        request.addHeader(RequestCorrelationFilter.REQUEST_ID_HEADER, badId);
+        ResponseEntity<ApiErrorResponse> response = handler.handleGeneralException(new RuntimeException("boom"), request);
+        String requestId = response.getBody().requestId();
+        assertNotNull(requestId);
+        assertNotEquals(badId, requestId);
+        assertEquals(requestId, response.getHeaders().getFirst(RequestCorrelationFilter.REQUEST_ID_HEADER));
     }
 
     @Test

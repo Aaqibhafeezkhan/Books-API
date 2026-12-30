@@ -9,8 +9,19 @@ public record ApiErrorResponse(
         String errorCode,
         String message,
         String path,
-        Map<String, String> fieldErrors) {
+        Map<String, String> fieldErrors,
+        String requestId) {
     public ApiErrorResponse {
         fieldErrors = fieldErrors == null ? Map.of() : Map.copyOf(fieldErrors);
+    }
+
+    public ApiErrorResponse(
+            Instant timestamp,
+            int status,
+            String errorCode,
+            String message,
+            String path,
+            Map<String, String> fieldErrors) {
+        this(timestamp, status, errorCode, message, path, fieldErrors, null);
     }
 }
