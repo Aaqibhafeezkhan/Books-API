@@ -29,9 +29,14 @@
             </div>
             
             <div class="input-strip">
-                <div class="param-group">
-                    <label>Query</label>
-                    <input type="text" id="searchInput" placeholder="e.g. The Lord of the Rings">
+                <div class="param-group suggestions-group">
+                    <label for="searchInput">Query</label>
+                    <input type="text" id="searchInput" placeholder="e.g. The Lord of the Rings"
+                           role="combobox" aria-autocomplete="list" aria-expanded="false"
+                           aria-controls="suggestionList" autocomplete="off">
+                    <ul id="suggestionList" class="suggestion-list hidden" role="listbox"
+                        aria-label="Book suggestions"></ul>
+                    <div id="suggestionStatus" class="suggestion-status" role="status" aria-live="polite"></div>
                 </div>
                 <div class="param-group">
                     <label>Filter</label>
