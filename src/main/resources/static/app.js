@@ -12,11 +12,24 @@ document.addEventListener('DOMContentLoaded', () => {
     const previousPageBtn = document.getElementById('previousPage');
     const nextPageBtn = document.getElementById('nextPage');
     const pageStatus = document.getElementById('pageStatus');
+    const suggestionList = document.getElementById('suggestionList');
+    const suggestionStatus = document.getElementById('suggestionStatus');
+    if (searchInput) {
+        searchInput.setAttribute('role', 'combobox');
+        searchInput.setAttribute('aria-autocomplete', 'list');
+        searchInput.setAttribute('aria-expanded', 'false');
+        searchInput.setAttribute('aria-controls', 'suggestionList');
+    }
 
     let currentPage = 0;
     let totalPages = 0;
     let activeRequestId = 0;
     let activeSearchController = null;
+    let suggestionTimer = null;
+    let suggestionController = null;
+    let suggestionRequestId = 0;
+    let suggestions = [];
+    let activeSuggestionIndex = -1;
 
     const updateCurl = () => {
         const query = searchInput.value || '...';
@@ -43,6 +56,146 @@ document.addEventListener('DOMContentLoaded', () => {
         curlCommand.replaceChildren(keyword, document.createTextNode(' -X GET \\'), urlSpan);
     };
 
+    const clearSuggestions = (message = '') => {
+        suggestions = [];
+        activeSuggestionIndex = -1;
+        if (suggestionList) {
+            suggestionList.replaceChildren();
+            suggestionList.classList.add('hidden');
+        }
+        searchInput.setAttribute('aria-expanded', 'false');
+        searchInput.removeAttribute('aria-activedescendant');
+        if (suggestionStatus) suggestionStatus.textContent = message;
+    };
+
+    const cancelSuggestions = (message = '') => {
+        if (suggestionTimer !== null) {
+            clearTimeout(suggestionTimer);
+            suggestionTimer = null;
+        }
+        suggestionRequestId += 1;
+        if (suggestionController) {
+            suggestionController.abort();
+            suggestionController = null;
+        }
+        clearSuggestions(message);
+    };
+
+    const selectSuggestion = suggestion => {
+        if (!suggestion || typeof suggestion.title !== 'string') return;
+        searchInput.value = suggestion.title;
+        cancelSuggestions();
+        updateCurl();
+        searchInput.focus();
+    };
+
+    const setActiveSuggestion = index => {
+        if (!suggestions.length) return;
+        activeSuggestionIndex = (index + suggestions.length) % suggestions.length;
+        Array.from(suggestionList.children).forEach((option, optionIndex) => {
+            const active = optionIndex === activeSuggestionIndex;
+            option.setAttribute('aria-selected', String(active));
+            option.classList.toggle('is-active', active);
+        });
+        searchInput.setAttribute('aria-activedescendant', 'book-suggestion-' + activeSuggestionIndex);
+    };
+
+    const renderSuggestions = items => {
+        suggestions = items
+            .filter(item => item && typeof item.title === 'string' && item.title.trim())
+            .slice(0, 5)
+            .map(item => ({
+                title: item.title.trim(),
+                authors: Array.isArray(item.authors)
+                    ? item.authors.filter(author => typeof author === 'string' && author.trim()).slice(0, 5)
+                    : []
+            }));
+        activeSuggestionIndex = -1;
+        if (!suggestions.length) {
+            clearSuggestions('No book suggestions.');
+            return;
+        }
+        suggestionList.replaceChildren();
+        suggestions.forEach((suggestion, index) => {
+            const option = document.createElement('li');
+            option.id = 'book-suggestion-' + index;
+            option.className = 'suggestion-option';
+            option.setAttribute('role', 'option');
+            option.setAttribute('aria-selected', 'false');
+            const title = document.createElement('span');
+            title.className = 'suggestion-title';
+            title.textContent = suggestion.title;
+            option.appendChild(title);
+            if (suggestion.authors.length) {
+                const authors = document.createElement('span');
+                authors.className = 'suggestion-authors';
+                authors.textContent = suggestion.authors.join(', ');
+                option.appendChild(authors);
+            }
+            option.addEventListener('mousedown', event => event.preventDefault());
+            option.addEventListener('click', () => selectSuggestion(suggestion));
+            suggestionList.appendChild(option);
+        });
+        suggestionList.classList.remove('hidden');
+        searchInput.setAttribute('aria-expanded', 'true');
+        if (suggestionStatus) suggestionStatus.textContent = suggestions.length + ' book suggestions available.';
+    };
+
+    const scheduleSuggestions = () => {
+        cancelSuggestions();
+        const query = searchInput.value.trim();
+        if (query.length < 2 || !suggestionList) return;
+        const requestId = suggestionRequestId;
+        suggestionTimer = setTimeout(async () => {
+            suggestionTimer = null;
+            const controller = new AbortController();
+            suggestionController = controller;
+            const params = new URLSearchParams({ query, limit: '5' });
+            try {
+                const response = await fetch('/api/v1/books/suggestions?' + params.toString(), {
+                    signal: controller.signal
+                });
+                let data;
+                try {
+                    data = await response.json();
+                } catch {
+                    throw new Error('Invalid suggestions response');
+                }
+                if (requestId !== suggestionRequestId) return;
+                if (!response.ok || !data || !Array.isArray(data.suggestions)) {
+                    throw new Error('Suggestions unavailable');
+                }
+                renderSuggestions(data.suggestions);
+            } catch (error) {
+                if (requestId !== suggestionRequestId || error.name === 'AbortError') return;
+                clearSuggestions('Book suggestions are temporarily unavailable.');
+            } finally {
+                if (requestId === suggestionRequestId) suggestionController = null;
+            }
+        }, 250);
+    };
+
+    searchInput.addEventListener('input', () => {
+        updateCurl();
+        scheduleSuggestions();
+    });
+
+    searchInput.addEventListener('keydown', event => {
+        if (event.key === 'ArrowDown' && suggestions.length) {
+            event.preventDefault();
+            setActiveSuggestion(activeSuggestionIndex + 1);
+        } else if (event.key === 'ArrowUp' && suggestions.length) {
+            event.preventDefault();
+            setActiveSuggestion(activeSuggestionIndex < 0 ? suggestions.length - 1 : activeSuggestionIndex - 1);
+        } else if (event.key === 'Enter' && activeSuggestionIndex >= 0) {
+            event.preventDefault();
+            selectSuggestion(suggestions[activeSuggestionIndex]);
+        } else if (event.key === 'Escape' && (suggestions.length || suggestionTimer !== null || suggestionController)) {
+            event.preventDefault();
+            cancelSuggestions();
+        }
+    });
+
     const updatePagination = (data, requestedPage) => {
         currentPage = Number.isInteger(data.page) && data.page >= 0 ? data.page : requestedPage;
         totalPages = Number.isInteger(data.totalPages) && data.totalPages > 0 ? data.totalPages : 0;
@@ -60,6 +213,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const searchBooks = async (requestedPage = 0) => {
         const query = searchInput.value.trim();
+        cancelSuggestions();
         if (!query) return;
 
         if (activeSearchController) activeSearchController.abort();
@@ -226,7 +380,6 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     };
 
-    searchInput.addEventListener('input', updateCurl);
     filterType.addEventListener('change', () => {
         currentPage = 0;
         updateCurl();

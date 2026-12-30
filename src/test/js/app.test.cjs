@@ -44,7 +44,11 @@ function makeElement(id) {
         append(...children) { children.forEach(child => this.appendChild(child)); },
         replaceChildren(...children) { this.children = []; children.forEach(child => this.appendChild(child)); },
         remove() {},
-        setAttribute() {},
+        attributes: {},
+        focused: false,
+        setAttribute(name, value) { this.attributes[name] = String(value); },
+        removeAttribute(name) { delete this.attributes[name]; },
+        focus() { this.focused = true; },
     };
     Object.defineProperty(element, 'innerHTML', {
         get() { return element._innerHTML || ''; },
@@ -60,7 +64,7 @@ function createApp(fetchImpl) {
     const ids = [
         'searchInput', 'filterType', 'searchBtn', 'curlCommand',
         'jsonResponse', 'results', 'bookGrid', 'resultCount', 'loader',
-        'sortType', 'previousPage', 'nextPage', 'pageStatus', 'paginationControls'
+        'sortType', 'previousPage', 'nextPage', 'pageStatus', 'paginationControls', 'suggestionList', 'suggestionStatus'
     ];
     const elements = Object.fromEntries(ids.map(id => [id, makeElement(id)]));
     elements.paginationControls.appendChild(elements.pageStatus);
@@ -78,6 +82,8 @@ function createApp(fetchImpl) {
         URLSearchParams,
         AbortController,
         fetch: fetchImpl,
+        setTimeout,
+        clearTimeout,
         console
     };
     vm.runInNewContext(source, context);
@@ -357,8 +363,121 @@ async function testMalformedSuccessBodyIsNotShownAsEmpty() {
     assert.equal(app.elements.searchBtn.disabled, false);
 }
 
+
+async function waitForSuggestions() {
+    await new Promise(resolve => setTimeout(resolve, 300));
+}
+
+async function testSuggestionsAreDebouncedAccessibleAndKeyboardSelectable() {
+    const calls = [];
+    const app = createApp(async url => {
+        calls.push(url);
+        return response({ suggestions: [
+            { title: 'Dune', authors: ['Frank Herbert'] },
+            { title: 'Dune Messiah', authors: ['Frank Herbert'] }
+        ] });
+    });
+    const input = app.elements.searchInput;
+    input.value = 'd';
+    await input.fire('input');
+    await new Promise(resolve => setTimeout(resolve, 100));
+    assert.equal(calls.length, 0, 'one character must not request suggestions');
+    input.value = 'du';
+    await input.fire('input');
+    assert.equal(input.attributes.role, 'combobox');
+    await waitForSuggestions();
+
+    assert.equal(calls.length, 1);
+    const request = new URL(calls[0], 'https://books.example');
+    assert.equal(request.pathname, '/api/v1/books/suggestions');
+    assert.equal(request.searchParams.get('query'), 'du');
+    assert.equal(request.searchParams.get('limit'), '5');
+    assert.equal(app.elements.suggestionList.children.length, 2);
+    assert.equal(input.attributes['aria-expanded'], 'true');
+    assert.equal(app.elements.suggestionList.children[0].attributes.role, 'option');
+
+    await input.fire('keydown', { key: 'ArrowDown', preventDefault() { this.prevented = true; } });
+    assert.equal(input.attributes['aria-activedescendant'], 'book-suggestion-0');
+    assert.equal(app.elements.suggestionList.children[0].attributes['aria-selected'], 'true');
+    await input.fire('keydown', { key: 'ArrowDown', preventDefault() { this.prevented = true; } });
+    assert.equal(input.attributes['aria-activedescendant'], 'book-suggestion-1');
+    await input.fire('keydown', { key: 'Enter', preventDefault() { this.prevented = true; } });
+    assert.equal(input.value, 'Dune Messiah');
+    assert.equal(input.focused, true);
+    assert.equal(input.attributes['aria-expanded'], 'false');
+    assert.equal(app.elements.suggestionList.children.length, 0);
+    assert.equal(calls.length, 1, 'selecting a suggestion must not submit a search');
+}
+
+async function testSuggestionPointerSelectionAndEscape() {
+    const app = createApp(async () => response({
+        suggestions: [{ title: 'The Left Hand of Darkness', authors: ['Ursula K. Le Guin'] }]
+    }));
+    app.elements.searchInput.value = 'left';
+    await app.elements.searchInput.fire('input');
+    await waitForSuggestions();
+    const option = app.elements.suggestionList.children[0];
+    await option.fire('click');
+    assert.equal(app.elements.searchInput.value, 'The Left Hand of Darkness');
+    assert.equal(app.elements.suggestionList.children.length, 0);
+
+    app.elements.searchInput.value = 'left';
+    await app.elements.searchInput.fire('input');
+    await waitForSuggestions();
+    await app.elements.searchInput.fire('keydown', { key: 'Escape', preventDefault() { this.prevented = true; } });
+    assert.equal(app.elements.searchInput.attributes['aria-expanded'], 'false');
+    assert.equal(app.elements.suggestionList.children.length, 0);
+}
+
+async function testSuggestionRequestsIgnoreStaleResponses() {
+    const pending = new Map();
+    const app = createApp(url => new Promise(resolve => {
+        const query = new URL(url, 'https://books.example').searchParams.get('query');
+        pending.set(query, resolve);
+    }));
+    const input = app.elements.searchInput;
+    input.value = 'old';
+    await input.fire('input');
+    await waitForSuggestions();
+    input.value = 'new';
+    await input.fire('input');
+    await waitForSuggestions();
+
+    pending.get('new')(response({ suggestions: [{ title: 'New result', authors: [] }] }));
+    await new Promise(resolve => setImmediate(resolve));
+    pending.get('old')(response({ suggestions: [{ title: 'Old stale result', authors: [] }] }));
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.equal(app.elements.suggestionList.children.length, 1);
+    assert.equal(app.elements.suggestionList.children[0].children[0].textContent, 'New result');
+}
+
+async function testSuggestionEmptyAndFailureStatesDoNotBreakSearch() {
+    const app = createApp(async url => {
+        const query = new URL(url, 'https://books.example').searchParams.get('query');
+        if (query === 'empty') return response({ suggestions: [] });
+        if (query === 'fail') throw new Error('offline');
+        return response({ suggestions: [] });
+    });
+    app.elements.searchInput.value = 'empty';
+    await app.elements.searchInput.fire('input');
+    await waitForSuggestions();
+    assert.equal(app.elements.suggestionList.children.length, 0);
+    assert.equal(app.elements.suggestionStatus.textContent, 'No book suggestions.');
+    app.elements.searchInput.value = 'fail';
+    await app.elements.searchInput.fire('input');
+    await waitForSuggestions();
+    assert.equal(app.elements.suggestionList.children.length, 0);
+    assert.match(app.elements.suggestionStatus.textContent, /temporarily unavailable/);
+    assert.equal(app.elements.searchBtn.disabled, false);
+}
+
 (async () => {
     await testBookMetadata();
+    await testSuggestionsAreDebouncedAccessibleAndKeyboardSelectable();
+    await testSuggestionPointerSelectionAndEscape();
+    await testSuggestionRequestsIgnoreStaleResponses();
+    await testSuggestionEmptyAndFailureStatesDoNotBreakSearch();
     await testMetadataRendersAsInertText();
     await testCoverUrlProtocolValidation();
     await testSearchFailuresDoNotLookLikeEmptyResults();
