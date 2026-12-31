@@ -168,7 +168,7 @@ curl "http://localhost:8080/api/v1/books/suggestions?query=dun&limit=3"
 }
 ```
 
-Results without a title and repeats are left out, so there can be fewer suggestions than `limit`. Suggestions use the same Open Library timeouts, retries and error responses as the search. They are not cached.
+Results without a title and repeats are left out, so there can be fewer suggestions than `limit`. Suggestions use the same Open Library timeouts, retries and error responses as the search. Successful suggestion responses are cached separately from search results, with the same TTL and size bounds.
 
 ### API documentation
 
