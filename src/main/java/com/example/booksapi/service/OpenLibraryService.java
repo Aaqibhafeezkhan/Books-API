@@ -83,6 +83,12 @@ public class OpenLibraryService {
         return mapToBookResponse(response, request.getPage(), request.getSize(), request.getCoverSize());
     }
 
+    // Same query text (any case, extra spaces) and limit reuse one upstream
+    // call. Failures throw, so they are never cached.
+    @Cacheable(
+            cacheNames = "bookSuggestions",
+            sync = true,
+            key = "new org.springframework.cache.interceptor.SimpleKey(#request.query.toLowerCase(), #request.limit)")
     public BookSuggestionResponse suggestBooks(BookSuggestionRequest request) {
         JsonNode response = getWithRetry(SUGGESTIONS_URL, request.getLimit(), request.getQuery());
         List<BookSuggestion> suggestions = mapToBookResponse(response, 0, request.getLimit(), null).getBooks().stream()
