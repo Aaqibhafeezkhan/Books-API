@@ -18,7 +18,7 @@ public class CacheConfig {
     public CacheManager cacheManager(
             @Value("${books.cache.ttl-seconds:300}") long ttlSeconds,
             @Value("${books.cache.max-size:500}") long maxSize) {
-        CaffeineCacheManager cacheManager = new CaffeineCacheManager("bookSearches");
+        CaffeineCacheManager cacheManager = new CaffeineCacheManager("bookSearches", "authorWorks");
         cacheManager.setCaffeine(Caffeine.newBuilder()
                 .expireAfterWrite(Duration.ofSeconds(ttlSeconds))
                 .maximumSize(maxSize)

@@ -1,6 +1,8 @@
 package com.example.booksapi.config;
 
 import com.example.booksapi.model.ApiErrorResponse;
+import com.example.booksapi.service.OpenLibraryService.AuthorNotFoundException;
+import com.example.booksapi.service.OpenLibraryService.InvalidAuthorWorksResponseException;
 import com.example.booksapi.service.OpenLibraryService.InvalidSearchResponseException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
@@ -16,6 +18,7 @@ import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -50,6 +53,26 @@ public class GlobalExceptionHandler {
                 request, fields);
     }
 
+    @ExceptionHandler(HandlerMethodValidationException.class)
+    public ResponseEntity<ApiErrorResponse> handleMethodValidation(
+            HandlerMethodValidationException ex, HttpServletRequest request) {
+        if (ex.isForReturnValue()) {
+            return handleGeneralException(ex, request);
+        }
+        Map<String, String> fields = new LinkedHashMap<>();
+        ex.getAllValidationResults().forEach(result -> result.getResolvableErrors().forEach(error -> {
+            String field = error instanceof FieldError fieldError
+                    ? fieldError.getField() : result.getMethodParameter().getParameterName();
+            fields.putIfAbsent(field, error.getDefaultMessage());
+        }));
+        return build(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "Request validation failed", request, fields);
+    }
+
+    @ExceptionHandler(AuthorNotFoundException.class)
+    public ResponseEntity<ApiErrorResponse> handleAuthorNotFound(HttpServletRequest request) {
+        return build(HttpStatus.NOT_FOUND, "NOT_FOUND", "Author not found", request, Map.of());
+    }
+
     @ExceptionHandler(ResourceAccessException.class)
     public ResponseEntity<ApiErrorResponse> handleResourceAccessException(
             ResourceAccessException ex, HttpServletRequest request) {
@@ -63,11 +86,11 @@ public class GlobalExceptionHandler {
         if (ex.getStatusCode().value() == HttpStatus.TOO_MANY_REQUESTS.value()) {
             return buildRateLimited(ex.getResponseHeaders(), request);
         }
-        return handleInvalidSearchResponse(request);
+        return handleInvalidUpstreamResponse(request);
     }
 
-    @ExceptionHandler(InvalidSearchResponseException.class)
-    public ResponseEntity<ApiErrorResponse> handleInvalidSearchResponse(HttpServletRequest request) {
+    @ExceptionHandler({InvalidSearchResponseException.class, InvalidAuthorWorksResponseException.class})
+    public ResponseEntity<ApiErrorResponse> handleInvalidUpstreamResponse(HttpServletRequest request) {
         return build(HttpStatus.BAD_GATEWAY, "UPSTREAM_HTTP_ERROR",
                 "The book service returned an unexpected response", request, Map.of());
     }
