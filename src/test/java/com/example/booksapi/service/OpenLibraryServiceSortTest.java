@@ -16,6 +16,8 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 
 @SpringBootTest(classes = BooksApiApplication.class)
 class OpenLibraryServiceSortTest {
+    private static final String DUNE_URL = "https://openlibrary.org/search.json?page=1&limit=10"
+            + "&fields=key,title,author_name,first_publish_year,subject,isbn,cover_i&q=dune";
 
     @Autowired
     private OpenLibraryService openLibraryService;
@@ -53,9 +55,9 @@ class OpenLibraryServiceSortTest {
 
     @Test
     void mapsTitleNewestAndOldestToAllowlistedOpenLibrarySorts() {
-        expectEmptySearch("https://openlibrary.org/search.json?page=1&limit=10&q=dune&sort=title");
-        expectEmptySearch("https://openlibrary.org/search.json?page=1&limit=10&q=dune&sort=new");
-        expectEmptySearch("https://openlibrary.org/search.json?page=1&limit=10&q=dune&sort=old");
+        expectEmptySearch(DUNE_URL + "&sort=title");
+        expectEmptySearch(DUNE_URL + "&sort=new");
+        expectEmptySearch(DUNE_URL + "&sort=old");
 
         openLibraryService.searchBooks(request("title"));
         openLibraryService.searchBooks(request("newest"));
@@ -66,7 +68,7 @@ class OpenLibraryServiceSortTest {
 
     @Test
     void keepsRelevanceAsTheUpstreamDefault() {
-        expectEmptySearch("https://openlibrary.org/search.json?page=1&limit=10&q=dune");
+        expectEmptySearch(DUNE_URL);
 
         openLibraryService.searchBooks(request("relevance"));
 
@@ -75,8 +77,8 @@ class OpenLibraryServiceSortTest {
 
     @Test
     void includesSortInTheCacheKey() {
-        expectEmptySearch("https://openlibrary.org/search.json?page=1&limit=10&q=dune&sort=new");
-        expectEmptySearch("https://openlibrary.org/search.json?page=1&limit=10&q=dune&sort=old");
+        expectEmptySearch(DUNE_URL + "&sort=new");
+        expectEmptySearch(DUNE_URL + "&sort=old");
 
         openLibraryService.searchBooks(request("newest"));
         openLibraryService.searchBooks(request("oldest"));

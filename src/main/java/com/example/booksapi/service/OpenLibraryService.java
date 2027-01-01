@@ -13,7 +13,10 @@ import org.springframework.cache.annotation.Cacheable;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.HttpStatusCodeException;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
 
@@ -24,14 +27,29 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 import java.util.stream.StreamSupport;
 
 @Service
 public class OpenLibraryService {
     public static final class InvalidSearchResponseException extends RuntimeException {
     }
+    public static final class InvalidAuthorWorksResponseException extends RuntimeException {
+        public InvalidAuthorWorksResponseException() {
+        }
+
+        public InvalidAuthorWorksResponseException(Throwable cause) {
+            super(cause);
+        }
+    }
+    public static final class AuthorNotFoundException extends RuntimeException {
+    }
 
     private static final String OPEN_LIBRARY_API_URL = "https://openlibrary.org/search.json";
+    private static final String AUTHOR_WORKS_URL =
+            "https://openlibrary.org/authors/{authorId}/works.json?limit={size}&offset={offset}";
+    private static final Pattern WORK_KEY = Pattern.compile("/works/OL[0-9]+W");
+    private static final Pattern PUBLICATION_YEAR = Pattern.compile("(?<![0-9])[0-9]{4}(?![0-9])");
     private static final String SEARCH_FIELDS =
             "key,title,author_name,first_publish_year,subject,isbn,cover_i";
     // The query is a URI variable, so that "&" and "{" in it stay part of the text.
@@ -81,6 +99,21 @@ public class OpenLibraryService {
         String url = buildSearchUrl(request);
         JsonNode response = getWithRetry(url);
         return mapToBookResponse(response, request.getPage(), request.getSize(), request.getCoverSize());
+    }
+
+    @Cacheable(cacheNames = "authorWorks", sync = true)
+    public BookResponse authorWorks(String authorId, int page, int size) {
+        JsonNode response;
+        try {
+            response = getWithRetry(AUTHOR_WORKS_URL, authorId, size, (long) page * size);
+        } catch (HttpClientErrorException.NotFound e) {
+            throw new AuthorNotFoundException();
+        } catch (HttpStatusCodeException | ResourceAccessException e) {
+            throw e;
+        } catch (RestClientException e) {
+            throw new InvalidAuthorWorksResponseException(e);
+        }
+        return mapAuthorWorks(response, page, size);
     }
 
     public BookSuggestionResponse suggestBooks(BookSuggestionRequest request) {
@@ -195,7 +228,6 @@ public class OpenLibraryService {
             throw new InvalidSearchResponseException();
         }
 
-        BookResponse result = new BookResponse();
         List<Book> books = new ArrayList<>();
         for (JsonNode doc : docs) {
             Book book = new Book();
@@ -209,13 +241,7 @@ public class OpenLibraryService {
             }
             book.setAuthors(authors);
             if (doc.hasNonNull("first_publish_year")) book.setPublishYear(doc.get("first_publish_year").asText());
-            List<String> subjects = new ArrayList<>();
-            if (doc.path("subject").isArray()) {
-                doc.path("subject").forEach(value -> {
-                    if (value.isTextual() && !value.asText().isBlank()) subjects.add(value.asText());
-                });
-            }
-            book.setSubjects(subjects);
+            book.setSubjects(textValues(doc.path("subject")));
             List<String> isbnValues = StreamSupport.stream(doc.path("isbn").spliterator(), false)
                     .filter(JsonNode::isTextual)
                     .map(JsonNode::asText)
@@ -225,11 +251,76 @@ public class OpenLibraryService {
             book.setIsbns(isbnValues);
             book.setIsbn(isbnValues.stream().findFirst().orElse(null));
             if (doc.hasNonNull("cover_i")) {
-                book.setCoverUrl("https://covers.openlibrary.org/b/id/" + doc.get("cover_i").asText() + "-" + coverSuffix + ".jpg");
+                book.setCoverUrl(coverUrl(doc.get("cover_i").asText(), coverSuffix));
             }
             books.add(book);
         }
-        long total = count.longValue();
+        return bookPage(books, page, size, count.longValue());
+    }
+
+    private BookResponse mapAuthorWorks(JsonNode response, int page, int size) {
+        if (response == null || !response.isObject()) {
+            throw new InvalidAuthorWorksResponseException();
+        }
+        JsonNode entries = response.path("entries");
+        JsonNode count = response.path("size");
+        if (!entries.isArray() || !count.isIntegralNumber() || !count.canConvertToLong()
+                || count.longValue() < entries.size() || entries.size() > size) {
+            throw new InvalidAuthorWorksResponseException();
+        }
+
+        List<Book> books = new ArrayList<>();
+        for (JsonNode entry : entries) {
+            JsonNode key = entry.path("key");
+            JsonNode title = entry.path("title");
+            if (!key.isTextual() || !WORK_KEY.matcher(key.textValue()).matches()
+                    || !title.isTextual() || title.textValue().isBlank()) {
+                throw new InvalidAuthorWorksResponseException();
+            }
+            Book book = new Book();
+            book.setKey(key.textValue());
+            book.setTitle(title.textValue());
+            book.setAuthors(List.of());
+            book.setIsbns(List.of());
+            book.setSubjects(textValues(entry.path("subjects")));
+            JsonNode publication = entry.path("first_publish_date");
+            if (publication.isTextual()) {
+                var year = PUBLICATION_YEAR.matcher(publication.textValue());
+                if (year.find()) {
+                    String firstYear = year.group();
+                    if (!year.find()) book.setPublishYear(firstYear);
+                }
+            }
+            JsonNode covers = entry.path("covers");
+            if (covers.isArray()) {
+                for (JsonNode cover : covers) {
+                    if (cover.isIntegralNumber() && cover.canConvertToLong() && cover.longValue() > 0) {
+                        book.setCoverUrl(coverUrl(cover.asText(), "L"));
+                        break;
+                    }
+                }
+            }
+            books.add(book);
+        }
+        return bookPage(books, page, size, count.longValue());
+    }
+
+    private static List<String> textValues(JsonNode values) {
+        List<String> result = new ArrayList<>();
+        if (values.isArray()) {
+            for (JsonNode value : values) {
+                if (value.isTextual() && !value.textValue().isBlank()) result.add(value.textValue());
+            }
+        }
+        return result;
+    }
+
+    private static String coverUrl(String coverId, String coverSuffix) {
+        return "https://covers.openlibrary.org/b/id/" + coverId + "-" + coverSuffix + ".jpg";
+    }
+
+    private static BookResponse bookPage(List<Book> books, int page, int size, long total) {
+        BookResponse result = new BookResponse();
         result.setBooks(books);
         result.setPage(page);
         result.setSize(size);

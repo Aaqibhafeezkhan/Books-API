@@ -29,7 +29,9 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 @SpringBootTest(classes = BooksApiApplication.class)
 class OpenLibraryServiceCachingTest {
 
-    private static final String DUNE_URL = "https://openlibrary.org/search.json?page=1&limit=10&q=dune";
+    private static final String SEARCH_URL = "https://openlibrary.org/search.json?page=1&limit=10"
+            + "&fields=key,title,author_name,first_publish_year,subject,isbn,cover_i&q=";
+    private static final String DUNE_URL = SEARCH_URL + "dune";
     private static final String DUNE_RESPONSE = """
             {"numFound":1,"docs":[{"key":"/works/OL1W","title":"Dune","author_name":["Frank Herbert"]}]}
             """;
@@ -56,7 +58,7 @@ class OpenLibraryServiceCachingTest {
         BookSearchRequest request = new BookSearchRequest();
         request.setQuery("dune");
 
-        server.expect(requestTo("https://openlibrary.org/search.json?page=1&limit=10&q=dune"))
+        server.expect(requestTo(DUNE_URL))
                 .andRespond(withSuccess("""
                         {
                           "numFound": 1,
@@ -123,13 +125,15 @@ class OpenLibraryServiceCachingTest {
             waitForRelease(releaseUpstream);
             return withSuccess(DUNE_RESPONSE, MediaType.APPLICATION_JSON).createResponse(request);
         });
-        server.expect(requestTo("https://openlibrary.org/search.json?page=1&limit=10&q=foundation"))
+        // "dune" and "foundation" share a ConcurrentHashMap bin with the current
+        // cache key. Use separate bins to check for a lock across the whole cache.
+        server.expect(requestTo(SEARCH_URL + "asimov"))
                 .andRespond(withSuccess("""
                         {"numFound":1,"docs":[{"key":"/works/OL2W","title":"Foundation"}]}
                         """, MediaType.APPLICATION_JSON));
 
         FutureTask<BookResponse> first = new FutureTask<>(() -> openLibraryService.searchBooks(query("dune")));
-        FutureTask<BookResponse> second = new FutureTask<>(() -> openLibraryService.searchBooks(query("foundation")));
+        FutureTask<BookResponse> second = new FutureTask<>(() -> openLibraryService.searchBooks(query("asimov")));
         Thread firstCaller = new Thread(first, "first-search");
         Thread secondCaller = new Thread(second, "different-key-search");
         firstCaller.start();
