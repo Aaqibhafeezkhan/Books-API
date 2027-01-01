@@ -168,7 +168,25 @@ curl "http://localhost:8080/api/v1/books/suggestions?query=dun&limit=3"
 }
 ```
 
-Results without a title and repeats are left out, so there can be fewer suggestions than `limit`. Suggestions use the same Open Library timeouts, retries and error responses as the search. Successful suggestion responses are cached separately from search results, with the same TTL and size bounds.
+Results without a title and repeats are left out, so there can be fewer suggestions than `limit`. Suggestions use the same Open Library timeouts, retries and error responses as the search. Successful responses are cached separately from search results with the same configured TTL and size bounds. Cache keys normalize case and repeated whitespace without changing the request value used for validation.
+
+### List an author's works
+
+`GET /api/v1/authors/{authorId}/works`
+
+```bash
+curl "http://localhost:8080/api/v1/authors/OL23919A/works?page=1&size=10"
+```
+
+| Parameter | Location | Default | Description |
+| --- | --- | --- | --- |
+| `authorId` | Path | Required | Open Library author ID in the form `OL` followed by digits and `A`, for example `OL23919A`. |
+| `page` | Query | `0` | Zero-based page index from 0 to 1000. |
+| `size` | Query | `10` | Maximum works per page, from 1 to 100. |
+
+The response uses the search format with `books`, `page`, `size`, `totalElements`, and `totalPages`. A page can have an empty `books` array, including when the author has no works or the requested page is past the end. Each work includes its key and title, plus subjects, a publication year, and a cover when that information is available. The Open Library works response provides author IDs in place of names and omits edition ISBNs, so `authors` and `isbns` are empty arrays.
+
+An unknown author returns `404` with `NOT_FOUND`. Invalid parameters return `400`. The endpoint uses the same timeouts, retry settings, and upstream error responses as search. Malformed upstream works responses return `502`.
 
 ### API documentation
 
@@ -195,7 +213,7 @@ Standardized error responses use this shape:
 }
 ```
 
-When Open Library responds with HTTP 429, the API returns HTTP 429 with errorCode `UPSTREAM_RATE_LIMITED`. A `Retry-After` header in seconds is included only when Open Library provides a delay greater than zero and no longer than 24 hours, either as delta-seconds or as an HTTP-date. Otherwise the header is omitted. The API does not retry automatically.
+If Open Library still returns HTTP 429 when the configured retries end, the API returns HTTP 429 with errorCode `UPSTREAM_RATE_LIMITED`. A `Retry-After` header in seconds is included when Open Library provides a delay greater than zero and no longer than 24 hours, either as delta-seconds or as an HTTP-date.
 
 The response includes a stable errorCode, request path, ISO-8601 timestamp, and request correlation ID. Internal exception messages and upstream response bodies are not exposed.
 
@@ -236,7 +254,7 @@ The following environment variables can be used to tune the application. Default
 | `OPENLIBRARY_RETRY_MAX_WAIT_MS` | `5000` | Longest single wait between retries; `Retry-After` is honored up to this cap. |
 | `OPENLIBRARY_RETRY_TOTAL_BUDGET_MS` | `10000` | Total waiting budget across all retries of one request. |
 | `BOOKS_CACHE_TTL_SECONDS` | `300` | Cache entry lifetime in seconds. |
-| `BOOKS_CACHE_MAX_SIZE` | `500` | Maximum number of cached search entries. |
+| `BOOKS_CACHE_MAX_SIZE` | `500` | Maximum number of entries in each cache. |
 | `BOOKS_CACHE_MANAGEMENT_ENABLED` | `false` | Enables the operator cache statistics and eviction endpoints. |
 | `BOOKS_CACHE_MANAGEMENT_TOKEN` | _(empty)_ | Shared token required in the `X-Cache-Admin-Token` header; when empty, the enabled endpoints fail closed. Use a long random value. |
 
@@ -247,6 +265,8 @@ The API maps `title` to Open Library's title sort, `newest` to `new`, and `oldes
 ## Caching
 
 Search responses are cached using Caffeine. The cache key includes the query, filter type, filter value, page, page size, sort, and cover size. This keeps differently ordered searches and pages separate while allowing identical requests to reuse a cached result. Concurrent requests for the same uncached search share a single upstream load; a failed load is not cached and can be retried. Caffeine statistics are recorded and can be inspected or cleared through the [cache management endpoints](#cache-management-endpoints) when management is enabled.
+
+Author works use a separate cache keyed by author ID, page, and page size. Successful pages are cached, including empty pages. Both caches use the configured entry limit and TTL. The cache management endpoints apply to search responses.
 
 ## Deployment
 

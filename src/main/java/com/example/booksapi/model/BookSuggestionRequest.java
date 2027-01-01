@@ -6,6 +6,8 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 
+import java.util.Locale;
+
 @Data
 public class BookSuggestionRequest {
     @NotNull(message = "query is required")
@@ -19,5 +21,9 @@ public class BookSuggestionRequest {
     /** Outer spaces don't count towards the length. */
     public void setQuery(String query) {
         this.query = query == null ? null : query.strip().replaceAll("\\s+", " ");
+    }
+
+    public String getNormalizedQuery() {
+        return query == null ? null : query.replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
     }
 }
