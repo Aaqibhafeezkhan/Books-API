@@ -91,12 +91,12 @@ Search by author:
 curl "http://localhost:8080/api/v1/books/search?filterType=author&filterValue=Frank+Herbert"
 ```
 
-Search by subject or ISBN by setting `filterType` to `subject` or `isbn` and supplying the matching `filterValue`.
+Search by subject, ISBN or publisher by setting `filterType` to `subject`, `isbn` or `publisher` and supplying the matching `filterValue`.
 
 | Parameter | Default | Description |
 | --- | --- | --- |
 | `query` | — | General search query. Maximum 200 characters. |
-| `filterType` | — | Optional field search: `author`, `subject`, or `isbn`. |
+| `filterType` | — | Optional field search: `author`, `subject`, `isbn`, or `publisher`. |
 | `filterValue` | — | Value for the selected field filter. Maximum 200 characters. |
 | `page` | `0` | Zero-based page index. Valid range: 0 to 1000. |
 | `size` | `10` | Number of results per page. Valid range: 1–100. |
