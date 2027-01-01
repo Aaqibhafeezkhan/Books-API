@@ -370,9 +370,13 @@ document.addEventListener('DOMContentLoaded', () => {
             author.className = 'book-authors';
             author.textContent = authorText;
 
+            const publishDates = Array.isArray(book.publishDates)
+                ? book.publishDates.filter(date => typeof date === 'string' && date.trim()).slice(0, 3).join(', ')
+                : '';
             const year = document.createElement('p');
             year.className = 'book-year';
-            year.textContent = publishYear ? 'First published ' + publishYear : 'Publication year unavailable';
+            year.textContent = (publishYear ? 'First published ' + publishYear : 'Publication year unavailable')
+                + (publishDates ? ' · Editions: ' + publishDates : '');
 
             content.append(title, author, year);
             card.append(thumb, content);
