@@ -116,6 +116,10 @@ public class OpenLibraryService {
         return mapAuthorWorks(response, page, size);
     }
 
+    @Cacheable(
+            cacheNames = "bookSuggestions",
+            sync = true,
+            key = "new org.springframework.cache.interceptor.SimpleKey(#request.normalizedQuery, #request.limit)")
     public BookSuggestionResponse suggestBooks(BookSuggestionRequest request) {
         JsonNode response = getWithRetry(SUGGESTIONS_URL, request.getLimit(), request.getQuery());
         List<BookSuggestion> suggestions = mapToBookResponse(response, 0, request.getLimit(), null).getBooks().stream()

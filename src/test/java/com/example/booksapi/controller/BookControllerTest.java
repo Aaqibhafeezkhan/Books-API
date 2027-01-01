@@ -22,6 +22,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -122,4 +124,18 @@ class BookControllerTest {
                 .andExpect(jsonPath("$.path").value("/api/books/search"))
                 .andExpect(jsonPath("$.fieldErrors").exists());
     }
+
+    @Test
+    void rejectsAnOversizedRawSuggestionQueryBeforeCallingService() throws Exception {
+        String query = "dune" + " ".repeat(100) + "fiction";
+
+        mockMvc.perform(get("/api/v1/books/suggestions").param("query", query))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.fieldErrors.query")
+                        .value("query must be 2 to 100 characters long"));
+
+        verify(openLibraryService, never()).suggestBooks(any());
+    }
+
 }
