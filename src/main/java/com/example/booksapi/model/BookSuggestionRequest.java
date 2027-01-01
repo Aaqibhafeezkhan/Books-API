@@ -20,7 +20,7 @@ public class BookSuggestionRequest {
 
     /** Outer spaces don't count towards the length. */
     public void setQuery(String query) {
-        this.query = query == null ? null : query.strip();
+        this.query = query == null ? null : query.strip().replaceAll("\\s+", " ");
     }
 
     public String getNormalizedQuery() {
