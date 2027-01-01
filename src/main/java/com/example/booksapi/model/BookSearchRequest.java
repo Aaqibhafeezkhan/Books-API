@@ -15,7 +15,7 @@ public class BookSearchRequest {
     @Size(max = 200)
     private String query;
 
-    @Pattern(regexp = "author|subject|isbn", message = "filterType must be one of: author, subject, isbn")
+    @Pattern(regexp = "author|subject|isbn|publisher", message = "filterType must be one of: author, subject, isbn, publisher")
     private String filterType;
 
     @Size(max = 200)
