@@ -2,6 +2,7 @@ package com.example.booksapi.service;
 
 import com.example.booksapi.BooksApiApplication;
 import com.example.booksapi.model.BookSearchRequest;
+import com.example.booksapi.model.BookSuggestionRequest;
 import com.example.booksapi.model.BookResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -50,6 +51,7 @@ class OpenLibraryServiceCachingTest {
     @BeforeEach
     void setUp() {
         cacheManager.getCache("bookSearches").clear();
+        cacheManager.getCache("bookSuggestions").clear();
         server = MockRestServiceServer.createServer(restTemplate);
     }
 
@@ -161,6 +163,50 @@ class OpenLibraryServiceCachingTest {
         assertDune(openLibraryService.searchBooks(query("dune")));
         assertDune(openLibraryService.searchBooks(query("dune")));
         server.verify();
+    }
+
+    @Test
+    void identicalSuggestionsUseCachedResponse() {
+        server.expect(requestTo("https://openlibrary.org/search.json?limit=5&fields=title,author_name&q=Dune"))
+                .andRespond(withSuccess(DUNE_RESPONSE, MediaType.APPLICATION_JSON));
+
+        assertEquals("Dune", openLibraryService.suggestBooks(suggestion("Dune", 5)).suggestions().get(0).title());
+        BookSuggestionRequest normalized = suggestion("  dune  ", 5);
+        assertEquals("dune", normalized.getQuery());
+        assertEquals("dune", normalized.getNormalizedQuery());
+        assertEquals("dune fiction", suggestion("DUNE   fiction", 5).getNormalizedQuery());
+        assertEquals("Dune", openLibraryService.suggestBooks(normalized).suggestions().get(0).title());
+        server.verify();
+    }
+
+    @Test
+    void differentSuggestionLimitsLoadSeparately() {
+        server.expect(requestTo("https://openlibrary.org/search.json?limit=5&fields=title,author_name&q=dune"))
+                .andRespond(withSuccess(DUNE_RESPONSE, MediaType.APPLICATION_JSON));
+        server.expect(requestTo("https://openlibrary.org/search.json?limit=3&fields=title,author_name&q=dune"))
+                .andRespond(withSuccess(DUNE_RESPONSE, MediaType.APPLICATION_JSON));
+
+        openLibraryService.suggestBooks(suggestion("dune", 5));
+        openLibraryService.suggestBooks(suggestion("dune", 3));
+        server.verify();
+    }
+
+    @Test
+    void failedSuggestionIsNotCachedAndCanBeRetried() {
+        String url = "https://openlibrary.org/search.json?limit=5&fields=title,author_name&q=dune";
+        server.expect(requestTo(url)).andRespond(withServerError());
+        server.expect(requestTo(url)).andRespond(withSuccess(DUNE_RESPONSE, MediaType.APPLICATION_JSON));
+
+        assertThrows(HttpServerErrorException.class, () -> openLibraryService.suggestBooks(suggestion("dune", 5)));
+        assertEquals("Dune", openLibraryService.suggestBooks(suggestion("dune", 5)).suggestions().get(0).title());
+        server.verify();
+    }
+
+    private static BookSuggestionRequest suggestion(String query, int limit) {
+        BookSuggestionRequest request = new BookSuggestionRequest();
+        request.setQuery(query);
+        request.setLimit(limit);
+        return request;
     }
 
     private static BookSearchRequest query(String value) {
