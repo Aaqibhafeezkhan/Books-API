@@ -51,7 +51,7 @@ public class OpenLibraryService {
     private static final Pattern WORK_KEY = Pattern.compile("/works/OL[0-9]+W");
     private static final Pattern PUBLICATION_YEAR = Pattern.compile("(?<![0-9])[0-9]{4}(?![0-9])");
     private static final String SEARCH_FIELDS =
-            "key,title,author_name,first_publish_year,subject,isbn,cover_i";
+            "key,title,author_name,first_publish_year,publish_date,subject,isbn,cover_i";
     // The query is a URI variable, so that "&" and "{" in it stay part of the text.
     private static final String SUGGESTIONS_URL =
             OPEN_LIBRARY_API_URL + "?limit={limit}&fields=title,author_name&q={query}";
@@ -246,6 +246,9 @@ public class OpenLibraryService {
             }
             book.setAuthors(authors);
             if (doc.hasNonNull("first_publish_year")) book.setPublishYear(doc.get("first_publish_year").asText());
+            List<String> publishDates = textValues(doc.path("publish_date")).stream()
+                    .map(String::trim).distinct().limit(10).toList();
+            if (!publishDates.isEmpty()) book.setPublishDates(publishDates);
             book.setSubjects(textValues(doc.path("subject")));
             List<String> isbnValues = StreamSupport.stream(doc.path("isbn").spliterator(), false)
                     .filter(JsonNode::isTextual)

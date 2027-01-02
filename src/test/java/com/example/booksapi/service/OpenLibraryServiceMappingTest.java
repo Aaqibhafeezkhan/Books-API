@@ -69,7 +69,7 @@ class OpenLibraryServiceMappingTest {
         verify(restTemplate, times(3)).getForObject(urls.capture(), eq(JsonNode.class));
         for (String url : urls.getAllValues()) {
             assertEquals(
-                    "key,title,author_name,first_publish_year,subject,isbn,cover_i",
+                    "key,title,author_name,first_publish_year,publish_date,subject,isbn,cover_i",
                     UriComponentsBuilder.fromUriString(url).build().getQueryParams().getFirst("fields"),
                     url);
         }
@@ -94,7 +94,7 @@ class OpenLibraryServiceMappingTest {
     void mapsCompleteBookMetadata() throws Exception {
         JsonNode payload = objectMapper.readTree("""
                 {"numFound":1,"docs":[{"key":"/works/OL1W","title":"Dune","author_name":["Frank Herbert"],
-                "first_publish_year":1965,"subject":["Science fiction"],
+                "first_publish_year":1965,"publish_date":["1965","Aug 01, 1990","1965","",1990],"subject":["Science fiction"],
                 "isbn":["9780441172719","0441172717","9780441172719",""],"cover_i":123}]}
                 """);
         when(restTemplate.getForObject(anyString(), eq(JsonNode.class))).thenReturn(payload);
@@ -105,6 +105,7 @@ class OpenLibraryServiceMappingTest {
         assertEquals("Dune", response.getBooks().get(0).getTitle());
         assertEquals("Frank Herbert", response.getBooks().get(0).getAuthors().get(0));
         assertEquals("1965", response.getBooks().get(0).getPublishYear());
+        assertEquals(List.of("1965", "Aug 01, 1990"), response.getBooks().get(0).getPublishDates());
         assertEquals("9780441172719", response.getBooks().get(0).getIsbn());
         assertEquals(List.of("9780441172719", "0441172717"), response.getBooks().get(0).getIsbns());
         assertEquals("https://covers.openlibrary.org/b/id/123-L.jpg", response.getBooks().get(0).getCoverUrl());
@@ -162,6 +163,7 @@ class OpenLibraryServiceMappingTest {
         assertNull(response.getBooks().get(0).getIsbn());
         assertEquals(List.of(), response.getBooks().get(0).getIsbns());
         assertNull(response.getBooks().get(0).getPublishYear());
+        assertNull(response.getBooks().get(0).getPublishDates());
         assertNull(response.getBooks().get(0).getCoverUrl());
     }
 
@@ -220,5 +222,24 @@ class OpenLibraryServiceMappingTest {
         assertEquals(List.of(), response.getBooks());
         assertEquals(0, response.getTotalElements());
         assertEquals(0, response.getTotalPages());
+    }
+
+    @Test
+    void boundsPublishDatesAndIgnoresMalformedValues() throws Exception {
+        JsonNode payload = objectMapper.readTree("""
+                {"numFound":2,"docs":[
+                {"key":"/works/OL6W","title":"Many","publish_date":["2001","2002","2003","2004","2005",
+                "2006","2007","2008","2009","2010","2011","2012","2001"," "]},
+                {"key":"/works/OL7W","title":"Odd","publish_date":"2001"}]}
+                """);
+        when(restTemplate.getForObject(anyString(), eq(JsonNode.class))).thenReturn(payload);
+        BookSearchRequest request = new BookSearchRequest();
+        request.setQuery("many");
+
+        BookResponse response = service.searchBooks(request);
+
+        assertEquals(10, response.getBooks().get(0).getPublishDates().size());
+        assertEquals("2010", response.getBooks().get(0).getPublishDates().get(9));
+        assertNull(response.getBooks().get(1).getPublishDates());
     }
 }

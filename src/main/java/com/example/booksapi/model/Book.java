@@ -9,6 +9,7 @@ public class Book {
     private String title;
     private List<String> authors;
     private String publishYear;
+    private List<String> publishDates;
     private List<String> subjects;
     private String isbn;
     private List<String> isbns;

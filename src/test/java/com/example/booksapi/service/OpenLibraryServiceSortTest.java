@@ -17,7 +17,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 @SpringBootTest(classes = BooksApiApplication.class)
 class OpenLibraryServiceSortTest {
     private static final String DUNE_URL = "https://openlibrary.org/search.json?page=1&limit=10"
-            + "&fields=key,title,author_name,first_publish_year,subject,isbn,cover_i&q=dune";
+            + "&fields=key,title,author_name,first_publish_year,publish_date,subject,isbn,cover_i&q=dune";
 
     @Autowired
     private OpenLibraryService openLibraryService;

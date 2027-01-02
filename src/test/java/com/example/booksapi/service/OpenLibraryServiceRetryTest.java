@@ -24,7 +24,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 
 class OpenLibraryServiceRetryTest {
 
-    private static final String URL = "https://openlibrary.org/search.json?page=1&limit=10&fields=key,title,author_name,first_publish_year,subject,isbn,cover_i&q=dune";
+    private static final String URL = "https://openlibrary.org/search.json?page=1&limit=10&fields=key,title,author_name,first_publish_year,publish_date,subject,isbn,cover_i&q=dune";
     private static final String OK = "{\"numFound\":0,\"docs\":[]}";
     private static final Instant NOW = Instant.parse("2026-12-29T00:00:00Z");
 

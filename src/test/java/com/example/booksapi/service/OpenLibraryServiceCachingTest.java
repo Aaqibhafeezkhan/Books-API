@@ -31,7 +31,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 class OpenLibraryServiceCachingTest {
 
     private static final String SEARCH_URL = "https://openlibrary.org/search.json?page=1&limit=10"
-            + "&fields=key,title,author_name,first_publish_year,subject,isbn,cover_i&q=";
+            + "&fields=key,title,author_name,first_publish_year,publish_date,subject,isbn,cover_i&q=";
     private static final String DUNE_URL = SEARCH_URL + "dune";
     private static final String DUNE_RESPONSE = """
             {"numFound":1,"docs":[{"key":"/works/OL1W","title":"Dune","author_name":["Frank Herbert"]}]}
