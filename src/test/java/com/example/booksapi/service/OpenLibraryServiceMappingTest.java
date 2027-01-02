@@ -76,6 +76,21 @@ class OpenLibraryServiceMappingTest {
     }
 
     @Test
+    void sendsPublisherFilterUpstream() {
+        JsonNode payload = objectMapper.createObjectNode().put("numFound", 0).set("docs", objectMapper.createArrayNode());
+        when(restTemplate.getForObject(anyString(), eq(JsonNode.class))).thenReturn(payload);
+        BookSearchRequest request = new BookSearchRequest();
+        request.setFilterType("publisher");
+        request.setFilterValue("Ace Books & Co");
+
+        service.searchBooks(request);
+
+        ArgumentCaptor<String> url = ArgumentCaptor.forClass(String.class);
+        verify(restTemplate).getForObject(url.capture(), eq(JsonNode.class));
+        assertTrue(url.getValue().contains("publisher=Ace%20Books%20%26%20Co"), url.getValue());
+    }
+
+    @Test
     void mapsCompleteBookMetadata() throws Exception {
         JsonNode payload = objectMapper.readTree("""
                 {"numFound":1,"docs":[{"key":"/works/OL1W","title":"Dune","author_name":["Frank Herbert"],

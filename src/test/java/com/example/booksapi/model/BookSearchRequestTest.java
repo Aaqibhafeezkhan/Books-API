@@ -82,7 +82,7 @@ class BookSearchRequestTest {
 
     @Test
     void acceptsCompleteNonBlankFiltersWithoutAQuery() {
-        for (String filterType : new String[]{"author", "subject", "isbn"}) {
+        for (String filterType : new String[]{"author", "subject", "isbn", "publisher"}) {
             BookSearchRequest request = new BookSearchRequest();
             request.setFilterType(filterType);
             request.setFilterValue("Frank Herbert");
@@ -120,8 +120,8 @@ class BookSearchRequestTest {
     @Test
     void rejectsUnsupportedFilterTypes() {
         BookSearchRequest request = new BookSearchRequest();
-        request.setFilterType("publisher");
-        request.setFilterValue("Ace Books");
+        request.setFilterType("title");
+        request.setFilterValue("Dune");
 
         assertTrue(validator.validate(request).stream()
                 .anyMatch(violation -> violation.getPropertyPath().toString().equals("filterType")));
@@ -148,7 +148,7 @@ class BookSearchRequestTest {
 
     @Test
     void rejectsCombiningNonBlankQueryWithFieldFilters() {
-        for (String filterType : new String[]{"author", "subject", "isbn"}) {
+        for (String filterType : new String[]{"author", "subject", "isbn", "publisher"}) {
             BookSearchRequest request = new BookSearchRequest();
             request.setQuery("Dune");
             request.setFilterType(filterType);

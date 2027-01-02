@@ -200,6 +200,7 @@ public class OpenLibraryService {
                 case "author" -> builder.queryParam("author", request.getFilterValue());
                 case "subject" -> builder.queryParam("subject", request.getFilterValue());
                 case "isbn" -> builder.queryParam("isbn", request.getFilterValue());
+                case "publisher" -> builder.queryParam("publisher", request.getFilterValue());
                 default -> builder.queryParam("q", request.getQuery());
             }
         } else if (request.getQuery() != null) {
